@@ -2,7 +2,7 @@
 
 config SECURITY_LUA_LSM
 	bool "Lua based LSM Support"
-	depends on SECURITY
+	depends on SECURITY && HAS_LUA
 	select LUA
 	default n
 	help
