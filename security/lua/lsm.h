@@ -28,6 +28,7 @@ extern int lua_lsm_initialized __initdata;
 struct lsm_func_stat {
 	const char *name;
 	atomic_t nhooks;
+	bool hook_skip;
 #ifdef CONFIG_SECURITY_LUA_LSM_STATS
 	atomic_t count;
 	atomic64_t time;        /* ns */

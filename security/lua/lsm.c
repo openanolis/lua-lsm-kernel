@@ -51,7 +51,7 @@ DEFINE_SRCU(modules_ss);
 
 struct lsm_func_stat lsm_func_stats[] = {
 	#define LSM_HOOK(RET, DEFAULT, NAME, ...)			\
-		{ .name = #NAME, .nhooks = ATOMIC_INIT(0), },
+		{ .name = #NAME, .nhooks = ATOMIC_INIT(0), .hook_skip = false },
 
 	#include <linux/lsm_hook_defs.h>
 	#undef LSM_HOOK
@@ -157,7 +157,7 @@ void lvm_stats_show(struct seq_file *m)
 int lsm_funcs_show(struct seq_file *m, void *v)
 {
 	struct lsm_func_stat *stat;
-	int i = 1;
+	int idx = 1;
 
 	seq_printf(m, "stats for lua-lsm (ns)\n");
 	seq_printf(m, "%3s %-28s %4s %12s %15s %10s %12s\n",
@@ -165,13 +165,18 @@ int lsm_funcs_show(struct seq_file *m, void *v)
 	seq_printf(m, "%s\n", TABLINE);
 
 	for (stat = lsm_func_stats; stat->name; stat++) {
-		int n = atomic_read(&stat->count);
-		s64 total = atomic64_read(&stat->time);
-		s64 maxtime = atomic64_read(&stat->maxtime);
+		if (!stat->hook_skip) {
+			int n = atomic_read(&stat->count);
+			s64 total = atomic64_read(&stat->time);
+			s64 maxtime = atomic64_read(&stat->maxtime);
 
-		seq_printf(m, "%3d %-28s %4d %12d %15llu %10llu %12llu\n",
-			   i++, stat->name, atomic_read(&stat->nhooks),
-			   n, total, n ? total / n : 0, maxtime);
+			seq_printf(m, "%3d %-28s %4d %12d %15llu %10llu %12llu\n",
+				   idx, stat->name, atomic_read(&stat->nhooks),
+				   n, total, n ? total / n : 0, maxtime);
+		} else {
+			seq_printf(m, "%3d %-28s    -\n", idx, stat->name);
+		}
+		idx++;
 	}
 	return 0;
 }
@@ -717,6 +722,11 @@ int module_register(const char *code, size_t len)
 				if (strcmp(lsm_func_stats[i].name, key) != 0)
 					continue;
 
+				if (lsm_func_stats[i].hook_skip) {
+					__log_err("func '%s' is not supported\n", key);
+					break;
+				}
+
 				if (!lua_isfunction(L, -1)) {
 					__log_err("field '%s' must be a function\n", key);
 					break;
@@ -1098,6 +1108,47 @@ void task_blob_free(struct task_struct *task)
 	kvcache_dict_free(&llt->dict);
 }
 
+static bool lsm_func_hook_skipped(unsigned int nr)
+{
+	switch (nr) {
+	case __LL_NR_getprocattr:
+	case __LL_NR_setprocattr:
+	case __LL_NR_lsmprop_to_secctx:
+#ifdef CONFIG_SECURITY_NETWORK_XFRM
+	case __LL_NR_xfrm_state_pol_flow_match:
+#endif
+#ifdef CONFIG_KEY_NOTIFICATIONS
+	case __LL_NR_watch_key:
+#endif
+#ifdef CONFIG_KEYS
+	case __LL_NR_key_alloc:
+	case __LL_NR_key_permission:
+	case __LL_NR_key_getsecurity:
+#endif
+#ifdef CONFIG_PERF_EVENTS
+	case __LL_NR_perf_event_open:
+	case __LL_NR_perf_event_alloc:
+	case __LL_NR_perf_event_read:
+	case __LL_NR_perf_event_write:
+#endif
+#ifdef CONFIG_SECURITY_NETWORK
+	case __LL_NR_tun_dev_alloc_security:
+	case __LL_NR_tun_dev_create:
+	case __LL_NR_tun_dev_attach_queue:
+	case __LL_NR_tun_dev_attach:
+	case __LL_NR_tun_dev_open:
+#endif
+#ifdef CONFIG_SECURITY_INFINIBAND
+	case __LL_NR_ib_pkey_access:
+	case __LL_NR_ib_endport_manage_subnet:
+	case __LL_NR_ib_alloc_security:
+#endif
+		return true;
+	default:
+		return false;
+	}
+}
+
 /*
  * TODO: Currently, the key, perf_event, tun_dev, and ib objects do not
  * have corresponding free LSM callback functions, which prevents object
@@ -1144,6 +1195,7 @@ static int __init lua_lsm_init(void)
 	struct lvm_state *lvm;
 	int cpu;
 	int err;
+	int i;
 
 	err = task_blob_init(current);
 	if (err)
@@ -1161,7 +1213,16 @@ static int __init lua_lsm_init(void)
 		per_cpu(irq_lvms, cpu) = lvm;
 	}
 
-	security_add_hooks(lua_lsm_hooks, ARRAY_SIZE(lua_lsm_hooks), &lua_lsmid);
+	/* Register only the hooks that Lua-LSM exposes to modules. */
+	for (i = 0; i < ARRAY_SIZE(lua_lsm_hooks); i++) {
+		BUG_ON(i >= __LL_NR_MAX);
+
+		if (lsm_func_hook_skipped(i)) {
+			lsm_func_stats[i].hook_skip = true;
+			continue;
+		}
+		security_add_hooks(&lua_lsm_hooks[i], 1, &lua_lsmid);
+	}
 
 	/* Report that Lua-LSM successfully initialized */
 	lua_lsm_initialized = 1;
