@@ -549,6 +549,98 @@ static const luaL_Reg task_gc_meth[] = {
 	{ NULL, NULL }
 };
 
+/*********************************** mm ************************************/
+
+static int meth_vma_file(lua_State *L)
+{
+	struct vm_area_struct *vma = tovma(L, 1);
+	if (!vma->vm_file)
+		return 0;
+	*newfile(L) = vma->vm_file;
+	return 1;
+}
+
+static int meth_vma_area(lua_State *L)
+{
+	struct vm_area_struct *vma = tovma(L, 1);
+	lua_pushnumber(L, vma->vm_start);
+	lua_pushnumber(L, vma->vm_end);
+	return 2;
+}
+
+static int meth_vma_anonymous(lua_State *L)
+{
+	struct vm_area_struct *vma = tovma(L, 1);
+	lua_pushboolean(L, vma_is_anonymous(vma));
+	return 1;
+}
+
+static int meth_vma_initial_heap(lua_State *L)
+{
+	struct vm_area_struct *vma = tovma(L, 1);
+	lua_pushboolean(L, vma_is_initial_heap(vma));
+	return 1;
+}
+
+static int meth_vma_stack(lua_State *L)
+{
+	struct vm_area_struct *vma = tovma(L, 1);
+	bool res = vma_is_initial_stack(vma) || vma_is_temporary_stack(vma);
+	lua_pushboolean(L, res);
+	return 1;
+}
+
+static int meth_vma_foreign(lua_State *L)
+{
+	struct vm_area_struct *vma = tovma(L, 1);
+	lua_pushboolean(L, vma_is_foreign(vma));
+	return 1;
+}
+
+static int meth_vma_vmflags(lua_State *L)
+{
+	static const struct cflag_opt opts[] = {
+		{ "read",	VM_READ		},
+		{ "write",	VM_WRITE	},
+		{ "exec",	VM_EXEC		},
+		{ "share",	VM_MAYSHARE	},
+		{ NULL, 0 }
+	};
+	struct vm_area_struct *vma = tovma(L, 1);
+	return option_bitflags(L, opts, vma->vm_flags);
+}
+
+static int meth_vma_tostring(lua_State *L)
+{
+	struct vm_area_struct *vma = tovma(L, 1);
+
+	lua_pushfstring(L, "vma: [%ld, %ld)", vma->vm_start, vma->vm_end);
+	if (vma->vm_file) {
+		int nres = aux_file_path(L, vma->vm_file);
+		if (nres == 1) {
+			lua_pushfstring(L, " -> '%s'", lua_tostring(L, -1));
+		} else {
+			lua_pushfstring(L, " -> <err = %s>", lua_tostring(L, -1));
+			lua_remove(L, -2);
+		}
+		lua_remove(L, -2);
+		lua_concat(L, 2);
+	}
+	return 1;
+}
+
+static const luaL_Reg vma_meth[] = {
+	{ "file",		meth_vma_file		},
+	{ "area",		meth_vma_area		},
+	{ "anonymous",		meth_vma_anonymous	},
+	{ "initial_heap",	meth_vma_initial_heap	},
+	{ "stack",		meth_vma_stack		},
+	{ "foreign",		meth_vma_foreign	},
+	{ "vmflags",		meth_vma_vmflags	},
+	{ "__tostring",		meth_vma_tostring	},
+	{ NULL, NULL }
+};
+
 /**********************************  lib  **********************************/
 
 static int kernel_version(lua_State *L)
@@ -718,6 +810,7 @@ LUALIB_API int luaopen_kernel(lua_State *L)
 	create_task_meta(L, task_meth, task_gc_meth);
 	create_cred_meta(L, cred_meth, cred_gc_meth);
 	create_userns_meta(L, userns_meth, userns_gc_meth);
+	create_vma_meta(L, vma_meth, NULL);
 	create_perfevent_meta(L, NULL, NULL);
 	create_ipc_meta(L, NULL, NULL);
 	create_msgmsg_meta(L, NULL, NULL);
