@@ -349,12 +349,9 @@ LUA_LSM_INT_DEFINE2(fs_context_parse_param, struct fs_context *, fc,
  */
 LUA_LSM_PREPARE_DEFINE1(sb_alloc_security, struct super_block *, sb)
 {
-	struct lua_lsm_object *llo = lua_lsm_superblock(sb);
-
-	if (!llo)
+	if (!lua_lsm_superblock(sb))
 		return -EINVAL;
 
-	kvcache_dict_init(&llo->dict);
 	return 0;
 }
 
@@ -728,12 +725,9 @@ LUA_LSM_INT_DEFINE3(path_notify, const struct path *, path,
  */
 LUA_LSM_PREPARE_DEFINE1(inode_alloc_security, struct inode *, inode)
 {
-	struct lua_lsm_object *llo = lua_lsm_inode(inode);
-
-	if (!llo)
+	if (!lua_lsm_inode(inode))
 		return -EINVAL;
 
-	kvcache_dict_init(&llo->dict);
 	return 0;
 }
 
@@ -1155,7 +1149,7 @@ LUA_LSM_INT_DEFINE1(inode_getattr, const struct path *, path)
  * inode_xattr_skipcap
  * Default: 0
  */
-LUA_LSM_INT_DEFINE1(inode_xattr_skipcap, const char *, name)
+LUA_LSM_INT_BOOL_DEFINE1(inode_xattr_skipcap, const char *, name)
 {
 	lua_pushstring(L, name);
 }
@@ -1319,7 +1313,7 @@ LUA_LSM_VOID_DEFINE3(inode_post_remove_acl, struct mnt_idmap *, idmap,
  * inode_need_killpriv
  * Default: 0
  */
-LUA_LSM_INT_DEFINE1(inode_need_killpriv, struct dentry *, dentry)
+LUA_LSM_INT_BOOLERR_DEFINE1(inode_need_killpriv, struct dentry *, dentry)
 {
 	*newdentry(L) = dentry;
 }
@@ -1531,12 +1525,9 @@ LUA_LSM_INT_DEFINE2(file_permission, struct file *, file, int, mask)
  */
 LUA_LSM_PREPARE_DEFINE1(file_alloc_security, struct file *, file)
 {
-	struct lua_lsm_object *llo = lua_lsm_file(file);
-
-	if (!llo)
+	if (!lua_lsm_file(file))
 		return -EINVAL;
 
-	kvcache_dict_init(&llo->dict);
 	return 0;
 }
 
@@ -1771,12 +1762,9 @@ LUA_LSM_VOID_DEFINE1(task_free, struct task_struct *, task)
  */
 LUA_LSM_PREPARE_DEFINE2(cred_alloc_blank, struct cred *, cred, gfp_t, gfp)
 {
-	struct lua_lsm_object *llo = lua_lsm_cred(cred);
-
-	if (!llo)
+	if (!lua_lsm_cred(cred))
 		return -EINVAL;
 
-	kvcache_dict_init(&llo->dict);
 	return 0;
 }
 
@@ -1818,12 +1806,9 @@ LUA_LSM_VOID_DEFINE1(cred_free, struct cred *, cred)
 LUA_LSM_PREPARE_DEFINE3(cred_prepare, struct cred *, new,
 		const struct cred *, old, gfp_t, gfp)
 {
-	struct lua_lsm_object *llo = lua_lsm_cred(new);
-
-	if (!llo)
+	if (!lua_lsm_cred(new))
 		return -EINVAL;
 
-	kvcache_dict_init(&llo->dict);
 	return 0;
 }
 
@@ -2206,12 +2191,9 @@ LUA_LSM_VOID_DEFINE2(ipc_getlsmprop, struct kern_ipc_perm *, ipcp,
  */
 LUA_LSM_PREPARE_DEFINE1(msg_msg_alloc_security, struct msg_msg *, msg)
 {
-	struct lua_lsm_object *llo = lua_lsm_msgmsg(msg);
-
-	if (!llo)
+	if (!lua_lsm_msgmsg(msg))
 		return -EINVAL;
 
-	kvcache_dict_init(&llo->dict);
 	return 0;
 }
 
@@ -2251,12 +2233,9 @@ LUA_LSM_VOID_DEFINE1(msg_msg_free_security, struct msg_msg *, msg)
  */
 LUA_LSM_PREPARE_DEFINE1(msg_queue_alloc_security, struct kern_ipc_perm *, perm)
 {
-	struct lua_lsm_object *llo = lua_lsm_ipc(perm);
-
-	if (!llo)
+	if (!lua_lsm_ipc(perm))
 		return -EINVAL;
 
-	kvcache_dict_init(&llo->dict);
 	return 0;
 }
 
@@ -2344,12 +2323,9 @@ LUA_LSM_INT_DEFINE5(msg_queue_msgrcv, struct kern_ipc_perm *, perm,
  */
 LUA_LSM_PREPARE_DEFINE1(shm_alloc_security, struct kern_ipc_perm *, perm)
 {
-	struct lua_lsm_object *llo = lua_lsm_ipc(perm);
-
-	if (!llo)
+	if (!lua_lsm_ipc(perm))
 		return -EINVAL;
 
-	kvcache_dict_init(&llo->dict);
 	return 0;
 }
 
@@ -2421,12 +2397,9 @@ LUA_LSM_INT_DEFINE3(shm_shmat, struct kern_ipc_perm *, perm,
  */
 LUA_LSM_PREPARE_DEFINE1(sem_alloc_security, struct kern_ipc_perm *, perm)
 {
-	struct lua_lsm_object *llo = lua_lsm_ipc(perm);
-
-	if (!llo)
+	if (!lua_lsm_ipc(perm))
 		return -EINVAL;
 
-	kvcache_dict_init(&llo->dict);
 	return 0;
 }
 
@@ -2561,7 +2534,7 @@ LUA_LSM_INT_DEFINE3(setprocattr, const char *, name,
  * ismaclabel
  * Default: 0
  */
-LUA_LSM_INT_DEFINE1(ismaclabel, const char *, name)
+LUA_LSM_INT_BOOL_DEFINE1(ismaclabel, const char *, name)
 {
 	lua_pushstring(L, name);
 }
@@ -2925,8 +2898,6 @@ LUA_LSM_INT_DEFINE3(socket_getpeersec_dgram, struct socket *, sock,
 LUA_LSM_PREPARE_DEFINE3(sk_alloc_security, struct sock *, sk,
 		int, family, gfp_t, priority)
 {
-	struct lua_lsm_object *llo = lua_lsm_sock(sk);
-	kvcache_dict_init(&llo->dict);
 	return 0;
 }
 
@@ -3302,8 +3273,9 @@ LUA_LSM_INT_DEFINE2(xfrm_policy_lookup, struct xfrm_sec_ctx *, ctx,
  * TODO: xfrm_state_pol_flow_match
  * Default: 1
  */
-LUA_LSM_INT_DEFINE3(xfrm_state_pol_flow_match, struct xfrm_state *, x,
-		struct xfrm_policy *, xp, const struct flowi_common *, flic)
+LUA_LSM_INT_BOOL_DEFINE3(xfrm_state_pol_flow_match, struct xfrm_state *, x,
+			 struct xfrm_policy *, xp,
+			 const struct flowi_common *, flic)
 {
 	lua_pushnil(L);	/* TODO: x */
 	lua_pushnil(L);	/* TODO: xp */
@@ -3397,7 +3369,7 @@ LUA_LSM_INT_DEFINE5(audit_rule_init, u32, field, u32, op, char *, rulestr,
  * TODO: audit_rule_known
  * Default: 0
  */
-LUA_LSM_INT_DEFINE1(audit_rule_known, struct audit_krule *, krule)
+LUA_LSM_INT_BOOL_DEFINE1(audit_rule_known, struct audit_krule *, krule)
 {
 	lua_pushnil(L);	/* TODO: krule */
 }
@@ -3406,8 +3378,8 @@ LUA_LSM_INT_DEFINE1(audit_rule_known, struct audit_krule *, krule)
  * TODO: audit_rule_match
  * Default: 0
  */
-LUA_LSM_INT_DEFINE4(audit_rule_match, struct lsm_prop *, prop, u32, field,
-		u32, op, void *, lsmrule)
+LUA_LSM_INT_BOOLERR_DEFINE4(audit_rule_match, struct lsm_prop *, prop,
+			    u32, field, u32, op, void *, lsmrule)
 {
 	lua_pushnil(L);	/* TODO: prop */
 	lua_pushinteger(L, (lua_Integer)field);
