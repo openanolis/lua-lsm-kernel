@@ -17,9 +17,13 @@
 #include <linux/spinlock.h>
 #include <linux/perf_event.h>
 #include <linux/u64_stats_sync.h>
+#include <linux/jump_label.h>
 #include <linux/lua.h>
 #include "bitmap.h"
 #include "kvcache.h"
+
+DECLARE_STATIC_KEY_FALSE(lua_lsm_modules_active);
+DECLARE_STATIC_KEY_FALSE(lua_lsm_inactive_cleanup_armed);
 
 /* Flag indicating whether initialization completed */
 extern int lua_lsm_initialized __initdata;
@@ -136,6 +140,7 @@ extern struct srcu_struct modules_ss;
 
 lua_State *lvm_get(void);
 void lvm_put(lua_State *L);
+bool lvm_current_task_teardown(void);
 
 int lua_lsm_module_register(const char *code, size_t len);
 int lua_lsm_module_unregister(const char *name);
@@ -154,6 +159,7 @@ struct lvm_state {
 	lua_State *L;
 	atomic_t refcount;
 	struct lvm_state *next;
+	bool dirty;
 #ifdef CONFIG_SECURITY_LUA_LSM_STATS
 	atomic64_t nalloc;
 	atomic64_t nrealloc;
@@ -163,6 +169,7 @@ struct lvm_state {
 
 struct lua_lsm_task {
 	struct lvm_state *lvm;
+	bool lvm_teardown;
 	struct kvcache_dict dict;
 };
 
