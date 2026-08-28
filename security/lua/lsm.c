@@ -49,7 +49,7 @@ struct list_head lsm_modules = LIST_HEAD_INIT(lsm_modules);
 static DEFINE_MUTEX(modules_mutex);
 DEFINE_SRCU(modules_ss);
 
-struct lua_lsm_hook_stat lua_lsm_hook_stats[] = {
+struct lsm_func_stat lsm_func_stats[] = {
 	#define LSM_HOOK(RET, DEFAULT, NAME, ...)			\
 		{ .name = #NAME, .nhooks = ATOMIC_INIT(0), },
 
@@ -142,21 +142,21 @@ void lvm_stats_show(struct seq_file *m)
 	int total = atomic_read(&mem_total);
 	int average = nusage ? total / nusage : 0;
 
-	seq_printf(m, "lvm.nalloc\t= %12d\n", atomic_read(&vm_nalloc));
-	seq_printf(m, "lvm.nfree\t= %12d\n", atomic_read(&vm_nfree));
-	seq_printf(m, "lvm.nusage\t= %12d\n", nusage);
-	seq_printf(m, "lmem.nalloc\t= %12lld\n", atomic64_read(&mem_nalloc));
-	seq_printf(m, "lmem.nrealloc\t= %12lld\n", atomic64_read(&mem_nrealloc));
-	seq_printf(m, "lmem.nfree\t= %12lld\n", atomic64_read(&mem_nfree));
-	seq_printf(m, "lmem.total\t= %12d\n", total);
-	seq_printf(m, "lmem.average\t= %12d\n", average);
-	seq_printf(m, "lmem.minimum\t= %12d\n", atomic_read(&mem_minimum));
-	seq_printf(m, "lmem.maximum\t= %12d\n", atomic_read(&mem_maximum));
+	seq_printf(m, "lvm.nalloc:\t%12d\n", atomic_read(&vm_nalloc));
+	seq_printf(m, "lvm.nfree:\t%12d\n", atomic_read(&vm_nfree));
+	seq_printf(m, "lvm.nusage:\t%12d\n", nusage);
+	seq_printf(m, "lmem.nalloc:\t%12lld\n", atomic64_read(&mem_nalloc));
+	seq_printf(m, "lmem.nrealloc:\t%12lld\n", atomic64_read(&mem_nrealloc));
+	seq_printf(m, "lmem.nfree:\t%12lld\n", atomic64_read(&mem_nfree));
+	seq_printf(m, "lmem.total:\t%12d\n", total);
+	seq_printf(m, "lmem.average:\t%12d\n", average);
+	seq_printf(m, "lmem.minimum:\t%12d\n", atomic_read(&mem_minimum));
+	seq_printf(m, "lmem.maximum:\t%12d\n", atomic_read(&mem_maximum));
 }
 
 int lsm_funcs_show(struct seq_file *m, void *v)
 {
-	struct lua_lsm_hook_stat *stat;
+	struct lsm_func_stat *stat;
 	int i = 1;
 
 	seq_printf(m, "stats for lua-lsm (ns)\n");
@@ -164,7 +164,7 @@ int lsm_funcs_show(struct seq_file *m, void *v)
 		   "num", "name", "nlsm", "count", "total", "average", "maxtime");
 	seq_printf(m, "%s\n", TABLINE);
 
-	for (stat = lua_lsm_hook_stats; stat->name; stat++) {
+	for (stat = lsm_func_stats; stat->name; stat++) {
 		int n = atomic_read(&stat->count);
 		s64 total = atomic64_read(&stat->time);
 		s64 maxtime = atomic64_read(&stat->maxtime);
@@ -247,10 +247,10 @@ void lvm_put(lua_State *L)
 
 /********************************** sandbox **********************************/
 
-static int lua_shared_index(lua_State *L)
+static int shared_dict_index(lua_State *L)
 {
 	const char *name = luaL_checkstring(L, 2);
-	struct lua_lsm_module_shdict *shdict, *shtmp;
+	struct module_shdict *shdict, *tmp;
 	struct lua_lsm_module *module;
 	int found = 0;
 
@@ -290,8 +290,8 @@ static int lua_shared_index(lua_State *L)
 		shdict->name[l] = '\0';
 
 		spin_lock_irqsave(&module->shdict_lock, flags);
-		list_for_each_entry(shtmp, &module->shdicts, list) {
-			if (strcmp(shtmp->name, name) == 0) {
+		list_for_each_entry(tmp, &module->shdicts, list) {
+			if (strcmp(tmp->name, name) == 0) {
 				found = 1;
 				break;
 			}
@@ -306,7 +306,7 @@ static int lua_shared_index(lua_State *L)
 			kvcache_dict_free(&shdict->dict);
 			kfree(shdict);
 
-			shdict = shtmp;
+			shdict = tmp;
 		}
 	}
 
@@ -320,7 +320,7 @@ static int lua_shared_index(lua_State *L)
 	return 1;
 }
 
-static int lua_shared_newindex(lua_State *L)
+static int shared_dict_newindex(lua_State *L)
 {
 	__log_err("Invalid operation: WRITE shared table, [%s] %s - [%s] %s\n",
 		  luaL_typename(L, 2), lua_tostring(L, 2) ?: "(null)",
@@ -328,7 +328,7 @@ static int lua_shared_newindex(lua_State *L)
 	return 0;
 }
 
-static int lua_module_fenv_newindex(lua_State *L)
+static int module_env_newindex(lua_State *L)
 {
 	/* args: t, k, v */
 	__log_warn("Warning: set global variable, [%s] %s - [%s] %s\n",
@@ -357,9 +357,9 @@ static int module_load(lua_State *L, struct lua_lsm_module *module)
 
 	lua_newtable(L);			/* shared table */
 	lua_createtable(L, 0, 2);		/* shared metatable */
-	lua_pushcfunction(L, lua_shared_index);
+	lua_pushcfunction(L, shared_dict_index);
 	lua_setfield(L, -2, "__index");
-	lua_pushcfunction(L, lua_shared_newindex);
+	lua_pushcfunction(L, shared_dict_newindex);
 	lua_setfield(L, -2, "__newindex");
 	lua_setmetatable(L, -2);		/* setmetatable(shared, mt) */
 	lua_setfield(L, -2, "shared");		/* env.shared = shared */
@@ -368,7 +368,7 @@ static int module_load(lua_State *L, struct lua_lsm_module *module)
 	lua_createtable(L, 0, 2);		/* metatable */
 	lua_pushvalue(L, LUA_GLOBALSINDEX);
 	lua_setfield(L, -2, "__index");		/* metatable.__index = _G */
-	lua_pushcfunction(L, lua_module_fenv_newindex);
+	lua_pushcfunction(L, module_env_newindex);
 	lua_setfield(L, -2, "__newindex");	/* metatable.__newindex = func */
 	lua_setmetatable(L, -2);		/* setmetatable(env, metatable) */
 
@@ -425,11 +425,11 @@ static int lua_modules_index(lua_State *L)
 
 		lua_insert(L, -2);
 		lua_pushvalue(L, -2);
-		/* stack: [table, thunk, key, thunk] */
-		lua_rawset(L, 1);		/* table[key] = thunk */
+		/* stack: [table, _M, key, _M] */
+		lua_rawset(L, 1);		/* table[key] = _M */
 
 		atomic_inc(&module->nloaded);
-		return 1;			/* return the thunk */
+		return 1;			/* return the _M */
 	}
 
 	__log_err("'%s' NOT found, top = %d\n", key, lua_gettop(L));
@@ -450,7 +450,8 @@ static void lua_modules_free(struct task_struct *task, lua_State *L)
 		return;
 	}
 
-	list_for_each_entry_srcu(module, &lsm_modules, list, srcu_read_lock_held(&modules_ss)) {
+	list_for_each_entry_srcu(module, &lsm_modules, list,
+				srcu_read_lock_held(&modules_ss)) {
 		lua_pushstring(L, module->name);
 		lua_rawget(L, -2);
 		if (lua_istable(L, -1)) {
@@ -617,7 +618,7 @@ static void lua_lsm_module_free(struct lua_lsm_module *module)
 	kfree(module);
 }
 
-int lua_lsm_module_register(const char *code, size_t len)
+int module_register(const char *code, size_t len)
 {
 	struct lua_lsm_module *module, *m;
 	struct lvm_state lvm;
@@ -670,16 +671,11 @@ int lua_lsm_module_register(const char *code, size_t len)
 			int type;
 			int offset;
 		} fields[] = {
-			{ "name", LUA_TSTRING,
-			  offsetof(struct lua_lsm_module, name) },
-			{ "author", LUA_TSTRING,
-			  offsetof(struct lua_lsm_module, author) },
-			{ "description", LUA_TSTRING,
-			  offsetof(struct lua_lsm_module, description) },
-			{ "license", LUA_TSTRING,
-			  offsetof(struct lua_lsm_module, license) },
-			{ "version", LUA_TNUMBER,
-			  offsetof(struct lua_lsm_module, version) },
+			{ "name",        LUA_TSTRING, offsetof(struct lua_lsm_module, name) },
+			{ "author",      LUA_TSTRING, offsetof(struct lua_lsm_module, author) },
+			{ "description", LUA_TSTRING, offsetof(struct lua_lsm_module, description) },
+			{ "license",     LUA_TSTRING, offsetof(struct lua_lsm_module, license) },
+			{ "version",     LUA_TNUMBER, offsetof(struct lua_lsm_module, version) },
 			{ NULL }
 		};
 		const char *key, *s;
@@ -717,8 +713,8 @@ int lua_lsm_module_register(const char *code, size_t len)
 		}
 
 		if (!fields[i].field) {
-			for (i = 0; lua_lsm_hook_stats[i].name; i++) {
-				if (strcmp(lua_lsm_hook_stats[i].name, key) != 0)
+			for (i = 0; lsm_func_stats[i].name; i++) {
+				if (strcmp(lsm_func_stats[i].name, key) != 0)
 					continue;
 
 				if (!lua_isfunction(L, -1)) {
@@ -733,7 +729,7 @@ int lua_lsm_module_register(const char *code, size_t len)
 				break;
 			}
 
-			if (!lua_lsm_hook_stats[i].name)
+			if (!lsm_func_stats[i].name)
 				__log_warn("field '%s' is unknown\n", key);
 		}
 
@@ -787,9 +783,9 @@ int lua_lsm_module_register(const char *code, size_t len)
 		}
 	}
 	if (!found) {
-		for (i = 0; lua_lsm_hook_stats[i].name; i++) {
+		for (i = 0; lsm_func_stats[i].name; i++) {
 			if (__BITMAP_ISSET(i, &module->hookfuncs))
-				atomic_inc(&lua_lsm_hook_stats[i].nhooks);
+				atomic_inc(&lsm_func_stats[i].nhooks);
 		}
 
 		module->state = LMS_STATE_LIVE;
@@ -924,10 +920,10 @@ static void softirq_lvm_remove_module(struct work_struct *work)
 	local_bh_enable();
 }
 
-int lua_lsm_module_unregister(const char *name)
+int module_unregister(const char *name)
 {
 	struct lua_lsm_module *module;
-	struct lua_lsm_module_shdict *shdict, *tmp;
+	struct module_shdict *shdict, *tmp;
 	int count = 0, nloaded, nbusy;
 	unsigned int cpu;
 	int found = 0;
@@ -944,9 +940,9 @@ int lua_lsm_module_unregister(const char *name)
 	if (found && module->state == LMS_STATE_LIVE) {
 		module->state = LMS_STATE_GOING;
 
-		for (i = 0; lua_lsm_hook_stats[i].name; i++) {
+		for (i = 0; lsm_func_stats[i].name; i++) {
 			if (__BITMAP_ISSET(i, &module->hookfuncs))
-				atomic_dec(&lua_lsm_hook_stats[i].nhooks);
+				atomic_dec(&lsm_func_stats[i].nhooks);
 		}
 	}
 

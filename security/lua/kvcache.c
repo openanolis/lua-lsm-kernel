@@ -37,9 +37,9 @@ static void kvcache_stats_free(void)
 
 void kvcache_stats_show(struct seq_file *m)
 {
-	seq_printf(m, "kvcache.nalloc\t= %12lld\n", atomic64_read(&node_nalloc));
-	seq_printf(m, "kvcache.nfree\t= %12lld\n", atomic64_read(&node_nfree));
-	seq_printf(m, "kvcache.nusage\t= %12lld\n", atomic64_read(&node_nusage));
+	seq_printf(m, "kvcache.nalloc:\t%12lld\n", atomic64_read(&node_nalloc));
+	seq_printf(m, "kvcache.nfree:\t%12lld\n", atomic64_read(&node_nfree));
+	seq_printf(m, "kvcache.nusage:\t%12lld\n", atomic64_read(&node_nusage));
 }
 
 #else

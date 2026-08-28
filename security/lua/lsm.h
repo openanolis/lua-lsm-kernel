@@ -25,7 +25,7 @@ extern int lua_lsm_initialized __initdata;
 
 #define LUA_LSM_VERSION		1
 
-struct lua_lsm_hook_stat {
+struct lsm_func_stat {
 	const char *name;
 	atomic_t nhooks;
 #ifdef CONFIG_SECURITY_LUA_LSM_STATS
@@ -35,7 +35,7 @@ struct lua_lsm_hook_stat {
 #endif
 };
 
-extern struct lua_lsm_hook_stat lua_lsm_hook_stats[];
+extern struct lsm_func_stat lsm_func_stats[];
 
 #define LSM_HOOK(RET, DEFAULT, NAME, ...)				\
 	int __prepare_ ## NAME(__VA_ARGS__);				\
@@ -51,13 +51,13 @@ enum {
 	__LL_NR_MAX
 };
 
-struct lua_lsm_module_shdict {
+struct module_shdict {
 	struct list_head list;
 	struct kvcache_dict dict;
 	char name[];
 };
 
-enum lua_lsm_module_state {
+enum ll_module_state {
 	LMS_STATE_LIVE,
 	LMS_STATE_COMING,
 	LMS_STATE_GOING,
@@ -70,7 +70,7 @@ struct lua_lsm_module {
 	const char *description;
 	const char *license;
 	int version;
-	enum lua_lsm_module_state state;
+	enum ll_module_state state;
 	struct list_head list;
 
 	__BITMAP_TYPE(, uint32_t, __LL_NR_MAX) hookfuncs;
@@ -100,8 +100,8 @@ extern struct srcu_struct modules_ss;
 lua_State *lvm_get(void);
 void lvm_put(lua_State *L);
 
-int lua_lsm_module_register(const char *code, size_t len);
-int lua_lsm_module_unregister(const char *name);
+int module_register(const char *code, size_t len);
+int module_unregister(const char *name);
 
 int modules_show(struct seq_file *m, void *v);
 

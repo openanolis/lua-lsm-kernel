@@ -70,14 +70,14 @@ static ssize_t module_write(const char __user *buf, size_t len,
 
 	__log_info("buffer = [%d] %s\n", (int)len, buffer);
 	if (load) {
-		err = lua_lsm_module_register(buffer, len);
+		err = module_register(buffer, len);
 	} else {
 		/* remove the tailing '\n' */
 		p = &buffer[len - 1];
 		while (p >= buffer && *p == '\n')
 			*p-- = '\0';
 
-		err = lua_lsm_module_unregister(buffer);
+		err = module_unregister(buffer);
 	}
 	kfree(buffer);
 	if (err < 0)
