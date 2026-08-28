@@ -23,15 +23,15 @@
 
 #define START_STATS(NAME)								\
 	do {										\
-		ktime_t ___start = ktime_get();						\
+		u64 ___start = ktime_get_ns();						\
 		s64 ___delta;								\
-		atomic_inc(&lua_lsm_hook_stats[__LL_NR_ ## NAME].count);
+		atomic_inc(&lsm_func_stats[__LL_NR_ ## NAME].count);
 
 #define END_STATS(NAME)									\
-		___delta = ktime_to_ns(ktime_get()) - ktime_to_ns(___start);		\
-		if (atomic64_read(&lua_lsm_hook_stats[__LL_NR_ ## NAME].maxtime) < ___delta)	\
-			atomic64_set(&lua_lsm_hook_stats[__LL_NR_ ## NAME].maxtime, ___delta);	\
-		atomic64_add(___delta, &lua_lsm_hook_stats[__LL_NR_ ## NAME].time);	\
+		___delta = ktime_get_ns() - ___start;					\
+		if (atomic64_read(&lsm_func_stats[__LL_NR_ ## NAME].maxtime) < ___delta)	\
+			atomic64_set(&lsm_func_stats[__LL_NR_ ## NAME].maxtime, ___delta);	\
+		atomic64_add(___delta, &lsm_func_stats[__LL_NR_ ## NAME].time);	\
 	} while (0)
 
 #else
@@ -125,7 +125,7 @@
 		struct lua_lsm_module *module;						\
 		lua_State *L;								\
 		int ret = LSM_RET_DEFAULT(NAME);					\
-		if (atomic_read(&lua_lsm_hook_stats[__LL_NR_ ## NAME].nhooks) == 0)	\
+		if (atomic_read(&lsm_func_stats[__LL_NR_ ## NAME].nhooks) == 0)		\
 			return ret;							\
 		L = lvm_get();								\
 		lua_pushcfunction(L, lua_traceback);					\
