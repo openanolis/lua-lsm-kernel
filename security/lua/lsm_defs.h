@@ -124,6 +124,7 @@
 	{										\
 		struct lua_lsm_module *module;						\
 		lua_State *L;								\
+		int idx;								\
 		int ret = LSM_RET_DEFAULT(NAME);					\
 		if (atomic_read(&lsm_func_stats[__LL_NR_ ## NAME].nhooks) == 0)		\
 			return ret;							\
@@ -133,6 +134,7 @@
 		lua_getfenv(L, -1);			/* save thread.fenv */		\
 		lua_getfield(L, LUA_REGISTRYINDEX, "_MODULES");				\
 		/* stack: [traceback, thread, env, _MODULES] */				\
+		idx = srcu_read_lock(&modules_ss);					\
 		list_for_each_entry_srcu(module, &lsm_modules, list,			\
 					srcu_read_lock_held(&modules_ss)) {		\
 			if (!__BITMAP_ISSET(__LL_NR_ ## NAME, &module->hookfuncs))	\
@@ -157,6 +159,7 @@
 			lua_pop(L, 1);			/* pop _M */			\
 			RET_CHECK_ ## rettype(NAME, ret);				\
 		}									\
+		srcu_read_unlock(&modules_ss, idx);					\
 		lua_pushnil(L);								\
 		lua_setfield(L, LUA_REGISTRYINDEX, CURR_ENV);				\
 		lua_pop(L, 4);								\
@@ -166,16 +169,13 @@
 	rettype lua_lsm_ ## NAME(DECL_ARGS_ ## x					\
 				__MAP(x, __SC_DECL, __VA_ARGS__))			\
 	{										\
-		int idx;								\
 		int ret;								\
 		START_STATS(NAME);							\
-		idx = srcu_read_lock(&modules_ss);					\
 		ret = __prepare_ ## NAME(__MAP(x, __SC_ARGS, __VA_ARGS__));		\
 		if (ret >= 0) {								\
 			ret = __lua_lsm_ ## NAME(__MAP(x, __SC_ARGS, __VA_ARGS__));	\
 			__postpone_ ## NAME(__MAP(x, __SC_ARGS, __VA_ARGS__));		\
 		}									\
-		srcu_read_unlock(&modules_ss, idx);					\
 		END_STATS(NAME);							\
 		return (rettype)ret;							\
 	}										\
