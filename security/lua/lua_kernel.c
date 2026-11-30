@@ -11,6 +11,8 @@
 #include <linux/printk.h>
 #include <linux/security.h>
 #include <linux/ptrace.h>
+#include <linux/jiffies.h>
+#include <linux/time_namespace.h>
 #include <linux/user_namespace.h>
 #include <linux/lua.h>
 #include <linux/lualib.h>
@@ -275,6 +277,26 @@ static int kernel_task_pids(lua_State *L)
 	return 2;
 }
 
+static int kernel_task_starttime(lua_State *L)
+{
+	struct task_struct *task = totask(L, 1);
+
+	if (!in_task()) {
+		lua_pushnil(L);
+		lua_pushliteral(L, "task context required");
+		return 2;
+	}
+	if (IS_ENABLED(CONFIG_TIME_NS) && !current->nsproxy) {
+		lua_pushnil(L);
+		lua_pushliteral(L, "caller time namespace is unavailable");
+		return 2;
+	}
+
+	/* Match /proc/<pid>/stat in the caller's time namespace. */
+	lua_pushinteger(L, nsec_to_clock_t(timens_add_boottime_ns(task->start_boottime)));
+	return 1;
+}
+
 static int kernel_task_cred(lua_State *L)
 {
 	struct task_struct *task = totask(L, 1);
@@ -490,6 +512,7 @@ static int meth_task_tostring(lua_State *L)
 
 static const luaL_Reg task_meth[] = {
 	{ "pids",			kernel_task_pids		},
+	{ "starttime",			kernel_task_starttime		},
 	{ "cred",			kernel_task_cred		},
 	{ "userns",			kernel_task_userns		},
 	{ "comm",			kernel_task_comm		},
