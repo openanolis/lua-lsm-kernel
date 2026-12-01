@@ -363,8 +363,8 @@ static int sockaddr_addrs(lua_State *L)
 			lua_pushlstring(L, buffer, l);
 		} else {
 			lua_pushlstring(L,
-					((struct sockaddr_in6 *)sa)->sin6_addr.s6_addr,
-					sizeof(((struct sockaddr_in6 *)sa)->sin6_addr.s6_addr));
+				((struct sockaddr_in6 *)sa)->sin6_addr.s6_addr,
+				sizeof(((struct sockaddr_in6 *)sa)->sin6_addr.s6_addr));
 		}
 		lua_pushinteger(L, ntohs(((struct sockaddr_in6 *)sa)->sin6_port));
 		return 3;
