@@ -1070,7 +1070,8 @@ int modules_show(struct seq_file *m, void *v)
 	seq_printf(m, "%s\n", TABLINE);
 
 	idx = srcu_read_lock(&modules_ss);
-	list_for_each_entry_srcu(module, &lsm_modules, list, srcu_read_lock_held(&modules_ss)) {
+	list_for_each_entry_srcu(module, &lsm_modules, list,
+				 srcu_read_lock_held(&modules_ss)) {
 		seq_printf(m, "%-20s %-10s %6zu %4d %5d %6d %6d %-34s\n",
 			   module->name, module->license, module->chunk_len,
 			   module->nhooks, atomic_read(&module->nloaded),

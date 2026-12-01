@@ -73,20 +73,15 @@ struct lua_lsm_module {
 	int version;
 	enum ll_module_state state;
 	struct list_head list;
-
 	__BITMAP_TYPE(, uint32_t, __LL_NR_MAX) hookfuncs;
 	int nhooks;
 	char *chunk;
 	size_t chunk_len;
 	atomic_t nloaded;
 	struct list_head shdicts;
-
-	/* Protects shdicts and shdict_count. */
 	spinlock_t shdict_lock;
 	atomic_t shdict_count;
 	struct list_head kvnodes;
-
-	/* Protects kvnodes and kvnodes_count. */
 	spinlock_t kvnodes_lock;
 	atomic_t kvnodes_count;
 };
