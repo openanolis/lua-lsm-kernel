@@ -174,7 +174,7 @@ static int fs_inode_filetype(lua_State *L)
 			if (strcasecmp(s, opts[i].name) != 0)
 				continue;
 			lua_pushboolean(L,
-					(inode->i_mode & S_IFMT) == opts[i].flag);
+				(inode->i_mode & S_IFMT) == opts[i].flag);
 			return 1;
 		}
 	}
