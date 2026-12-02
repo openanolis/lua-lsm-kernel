@@ -136,7 +136,7 @@
 		/* stack: [traceback, thread, env, _MODULES] */				\
 		idx = srcu_read_lock(&modules_ss);					\
 		list_for_each_entry_srcu(module, &lsm_modules, list,			\
-					srcu_read_lock_held(&modules_ss)) {		\
+					 srcu_read_lock_held(&modules_ss)) {		\
 			if (!__BITMAP_ISSET(__LL_NR_ ## NAME, &module->hookfuncs))	\
 				continue;						\
 			if (module->state != LMS_STATE_LIVE)				\
