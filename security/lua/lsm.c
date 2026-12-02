@@ -228,7 +228,7 @@ static void lvm_put_to_task(const struct task_struct *task, lua_State *L)
 	int n = refcount_release(&lvm->refcount);
 
 	KASSERT(n == 0, ("<%s> Lua VM is reused, refcount = %d\n",
-			 task->comm, n));
+		task->comm, n));
 	WARN_ON(lvm->L != L);
 }
 
