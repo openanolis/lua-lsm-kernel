@@ -89,7 +89,7 @@ static bool contains_module(const char *buf)
 static int snapshot(const char *path, bool *present)
 {
 	char *buf = malloc(BUFFER_SIZE);
-	int fd, ret, attempt;
+	int fd, ret;
 
 	if (!buf)
 		return -ENOMEM;
@@ -98,12 +98,7 @@ static int snapshot(const char *path, bool *present)
 		free(buf);
 		return -errno;
 	}
-	for (attempt = 0; attempt < 200; attempt++) {
-		ret = read_all(fd, buf, BUFFER_SIZE);
-		if (ret != -EAGAIN)
-			break;
-		usleep(1000);
-	}
+	ret = read_all(fd, buf, BUFFER_SIZE);
 	if (ret >= 0) {
 		*present = contains_module(buf);
 		ret = 0;

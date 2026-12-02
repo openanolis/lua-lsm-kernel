@@ -229,6 +229,49 @@ static int read_dump(char *buf, size_t size)
 	return ret;
 }
 
+static int dump_partial_read(int fd)
+{
+	static const char old_row[] = "boundary retained previous string first\n";
+	static const char new_row[] = "boundary created current string second\n";
+	char *buf;
+	int dump, ret;
+
+	ret = sd_expect(fd, "set boundary retained previous string first", "true");
+	if (ret)
+		return ret;
+	buf = malloc(DUMP_LIMIT + 1);
+	if (!buf)
+		return -ENOMEM;
+	dump = open(SD_BASE "shdict", O_RDONLY);
+	if (dump < 0) {
+		ret = -errno;
+		goto out;
+	}
+	if (read(dump, buf, 1) != 1 ||
+	    sd_write(fd, "delete boundary retained previous") ||
+	    sd_expect(fd, "set boundary created current string second", "true")) {
+		ret = -EIO;
+		goto close_dump;
+	}
+	ret = sd_read(dump, buf + 1, DUMP_LIMIT);
+	if (ret >= 0) {
+		buf[ret + 1] = '\0';
+		ret = strstr(buf, old_row) && !strstr(buf, new_row) ? 0 : -EIO;
+	}
+close_dump:
+	close(dump);
+	if (!ret) {
+		ret = read_dump(buf, DUMP_LIMIT + 1);
+		if (ret >= 0) {
+			buf[ret] = '\0';
+			ret = !strstr(buf, old_row) && strstr(buf, new_row) ? 0 : -EIO;
+		}
+	}
+out:
+	free(buf);
+	return ret;
+}
+
 static int exact_dump_limit(int fd)
 {
 	const int row_overhead = strlen("boundary exact k00 string ") + 1;
@@ -300,6 +343,7 @@ int main(void)
 		"same-key set/delete race",
 		"enumeration overflow refuses partial success",
 		"incr range errors preserve the previous value",
+		"partial enumeration is stable; new open observes changes",
 		"enumeration accepts 64 KiB, rejects 64 KiB plus one byte",
 	};
 	int fd, ret, failed = 0, i;
@@ -323,6 +367,8 @@ int main(void)
 			ret = overflow(fd);
 		else if (i == 8)
 			ret = incr_limits(fd);
+		else if (i == 9)
+			ret = dump_partial_read(fd);
 		else
 			ret = exact_dump_limit(fd);
 		ksft_test_result(!ret, "%s (errno=%d)\n", names[i], -ret);

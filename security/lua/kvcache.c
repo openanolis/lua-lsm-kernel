@@ -8,7 +8,6 @@
 #include "debug.h"
 #include <linux/bottom_half.h>
 #include <linux/slab.h>
-#include <linux/vmalloc.h>
 #include <linux/string.h>
 #include <linux/errname.h>
 #include <linux/hex.h>
@@ -22,59 +21,6 @@
 #include "lsm.h"
 #include "kvcache.h"
 
-/*
- * A generation alone misses a writer which has started but not committed.
- * Count overlapping writers as well. The lock orders both observations and
- * publication, but is NEVER held across a mutation, allocation or Lua call.
- * Dictionary/node locks still protect the actual data. Readers may sleep while
- * capturing values, validate the window, then format only retained copies.
- */
-static DEFINE_SPINLOCK(shdict_snapshot_lock);
-static u64 shdict_snapshot_generation;
-static unsigned int shdict_snapshot_writers;
-
-void shdict_snapshot_write_begin(void)
-{
-	unsigned long flags;
-
-	spin_lock_irqsave(&shdict_snapshot_lock, flags);
-	shdict_snapshot_writers++;
-	spin_unlock_irqrestore(&shdict_snapshot_lock, flags);
-}
-
-void shdict_snapshot_write_end(void)
-{
-	unsigned long flags;
-
-	spin_lock_irqsave(&shdict_snapshot_lock, flags);
-	shdict_snapshot_generation++;
-	shdict_snapshot_writers--;
-	spin_unlock_irqrestore(&shdict_snapshot_lock, flags);
-}
-
-bool shdict_snapshot_begin(u64 *generation)
-{
-	unsigned long flags;
-	bool ready;
-
-	spin_lock_irqsave(&shdict_snapshot_lock, flags);
-	*generation = shdict_snapshot_generation;
-	ready = !shdict_snapshot_writers;
-	spin_unlock_irqrestore(&shdict_snapshot_lock, flags);
-	return ready;
-}
-
-bool shdict_snapshot_retry(u64 generation)
-{
-	unsigned long flags;
-	bool retry;
-
-	spin_lock_irqsave(&shdict_snapshot_lock, flags);
-	retry = shdict_snapshot_writers ||
-		generation != shdict_snapshot_generation;
-	spin_unlock_irqrestore(&shdict_snapshot_lock, flags);
-	return retry;
-}
 
 #ifdef CONFIG_SECURITY_LUA_LSM_STATS
 
@@ -314,8 +260,6 @@ kvcache_module_link(struct kvcache_dict *dict,
 		goto unlock;
 	}
 
-	if (dict->snapshot_tracked)
-		shdict_snapshot_write_begin();
 	prev = RB_INSERT(kvcache, &dict->root, node);
 	if (prev) {
 		kvcache_node_hold(prev);
@@ -329,8 +273,6 @@ kvcache_module_link(struct kvcache_dict *dict,
 			spin_unlock(&module->kvnodes_lock);
 		}
 	}
-	if (dict->snapshot_tracked)
-		shdict_snapshot_write_end();
 
 unlock:
 	write_unlock_irqrestore(&dict->lock, flags);
@@ -345,8 +287,6 @@ kvcache_module_unlink_unlocked(struct kvcache_dict *dict,
 	/* Two deleters may have acquired lookup references to the same node. */
 	if (RB_FIND(kvcache, &dict->root, node) != node)
 		return false;
-	if (dict->snapshot_tracked)
-		shdict_snapshot_write_begin();
 	RB_REMOVE(kvcache, &dict->root, node);
 	atomic_dec(&dict->count);
 	if (module) {
@@ -355,8 +295,6 @@ kvcache_module_unlink_unlocked(struct kvcache_dict *dict,
 		atomic_dec(&module->kvnodes_count);
 		spin_unlock(&module->kvnodes_lock);
 	}
-	if (dict->snapshot_tracked)
-		shdict_snapshot_write_end();
 	return true;
 }
 
@@ -439,12 +377,8 @@ static int kvcache_node_refill(lua_State *L, int idx,
 		return err;
 
 	write_lock_irqsave(&node->lock, flags);
-	if (node->dict->snapshot_tracked)
-		shdict_snapshot_write_begin();
 	kvcache_node_clear(node);
 	kvcache_node_copy(node, &ntmp);
-	if (node->dict->snapshot_tracked)
-		shdict_snapshot_write_end();
 	write_unlock_irqrestore(&node->lock, flags);
 	kvcache_node_clear(&ntmp);
 	return 0;
@@ -608,13 +542,9 @@ update:
 			if (check_add_overflow(node->n, n, &sum)) {
 				err = -ERANGE;
 			} else {
-				if (dict->snapshot_tracked)
-					shdict_snapshot_write_begin();
 				node->n = sum;
 				n = sum;
 				err = 0;
-				if (dict->snapshot_tracked)
-					shdict_snapshot_write_end();
 			}
 		}
 		write_unlock_irqrestore(&node->lock, flags);
@@ -701,7 +631,6 @@ void kvcache_dict_free(struct kvcache_dict *dict)
 
 void kvcache_dict_init(struct kvcache_dict *dict)
 {
-	dict->snapshot_tracked = false;
 	atomic_set(&dict->state, KVCACHE_DICT_INITING);
 	__kvcache_dict_init(dict);
 	atomic_set_release(&dict->state, KVCACHE_DICT_READY);
@@ -742,104 +671,7 @@ static int kvcache_dump_append(char *buf, size_t size, size_t *pos,
 	return 0;
 }
 
-struct kvcache_dump_entry {
-	struct kvcache_node *node;
-	int tt;
-	union {
-		int b;
-		lua_Number n;
-		struct kvcache_string *s;
-	};
-};
-
-struct kvcache_dump_snapshot {
-	struct list_head list;
-	const char *module_name;
-	const char *dict_name;
-	size_t count;
-	struct kvcache_dump_entry entries[];
-};
-
-/* Capture references and immutable values, without text formatting. */
-int kvcache_dump_capture(struct kvcache_dict *dict, const char *module_name,
-			 const char *dict_name, struct list_head *snapshots,
-			 size_t *remaining)
-{
-	struct kvcache_dump_snapshot *snapshot;
-	struct kvcache_node *node;
-	unsigned long flags;
-	size_t capacity, i;
-	int err = 0;
-
-	if (!kvcache_dict_ready(dict))
-		return 0;
-	capacity = atomic_read(&dict->count);
-	if (!capacity)
-		return 0;
-	if (!*remaining)
-		return -E2BIG;
-	capacity = min(capacity, *remaining);
-	snapshot = kvzalloc(struct_size(snapshot, entries, capacity), GFP_KERNEL);
-	if (!snapshot)
-		return -ENOMEM;
-	snapshot->module_name = module_name;
-	snapshot->dict_name = dict_name;
-	list_add_tail(&snapshot->list, snapshots);
-
-	read_lock_irqsave(&dict->lock, flags);
-	RB_FOREACH(node, kvcache, &dict->root) {
-		if (snapshot->count == capacity) {
-			err = -E2BIG;
-			break;
-		}
-		kvcache_node_hold(node);
-		snapshot->entries[snapshot->count++].node = node;
-	}
-	read_unlock_irqrestore(&dict->lock, flags);
-	if (err)
-		return err;
-	*remaining -= snapshot->count;
-
-	for (i = 0; i < snapshot->count; i++) {
-		struct kvcache_dump_entry *entry = &snapshot->entries[i];
-
-		node = snapshot->entries[i].node;
-		read_lock_irqsave(&node->lock, flags);
-		entry->tt = node->tt;
-		switch (node->tt) {
-		case LUA_TBOOLEAN:
-			entry->b = node->b;
-			break;
-		case LUA_TNUMBER:
-			entry->n = node->n;
-			break;
-		case LUA_TSTRING:
-			entry->s = node->s;
-			kvcache_string_hold(entry->s);
-			break;
-		}
-		read_unlock_irqrestore(&node->lock, flags);
-	}
-	return 0;
-}
-
-void kvcache_dump_free(struct list_head *snapshots)
-{
-	struct kvcache_dump_snapshot *snapshot, *next;
-	size_t i;
-
-	list_for_each_entry_safe(snapshot, next, snapshots, list) {
-		for (i = 0; i < snapshot->count; i++) {
-			if (snapshot->entries[i].tt == LUA_TSTRING)
-				kvcache_string_drop(snapshot->entries[i].s);
-			kvcache_node_drop(snapshot->entries[i].node);
-		}
-		list_del(&snapshot->list);
-		kvfree(snapshot);
-	}
-}
-
-static int kvcache_dump_value(const struct kvcache_dump_entry *value,
+static int kvcache_dump_value(const struct kvcache_node *value,
 			      char *buf, size_t size, size_t *pos)
 {
 	char number[32];
@@ -874,56 +706,68 @@ static int kvcache_dump_value(const struct kvcache_dump_entry *value,
 	}
 }
 
-/* Only called after global generation validation; data is already copied. */
-static int kvcache_dump_one(const struct kvcache_dump_snapshot *snapshot,
-			    char *buf, size_t size, size_t *pos)
+static int kvcache_dump_row(const char *module_name, const char *dict_name,
+			    struct kvcache_node *node, char *buf,
+			    size_t size, size_t *pos)
 {
-	const char *module_name = snapshot->module_name;
-	const char *dict_name = snapshot->dict_name;
+	const char * const names[] = { module_name, dict_name, node->key };
+	struct kvcache_node value = { .tt = LUA_TNIL };
+	unsigned long flags;
 	size_t i;
-
-	for (i = 0; i < snapshot->count; i++) {
-		const struct kvcache_dump_entry *entry = &snapshot->entries[i];
-		int err;
-
-		err = kvcache_dump_append(buf, size, pos, module_name,
-					  strlen(module_name));
-		if (err)
-			return err;
-		err = kvcache_dump_bytes(buf, size, pos, " ", 1);
-		if (err)
-			return err;
-		err = kvcache_dump_append(buf, size, pos, dict_name,
-					  strlen(dict_name));
-		if (err)
-			return err;
-		err = kvcache_dump_bytes(buf, size, pos, " ", 1);
-		if (err)
-			return err;
-		err = kvcache_dump_append(buf, size, pos, entry->node->key,
-					  strlen(entry->node->key));
-		if (err)
-			return err;
-		err = kvcache_dump_value(entry, buf, size, pos);
-		if (err)
-			return err;
-	}
-	return 0;
-}
-
-int kvcache_dump_format(struct list_head *snapshots, char *buf, size_t size,
-			size_t *pos)
-{
-	struct kvcache_dump_snapshot *snapshot;
 	int err;
 
-	*pos = 0;
-	list_for_each_entry(snapshot, snapshots, list) {
-		err = kvcache_dump_one(snapshot, buf, size, pos);
+	for (i = 0; i < ARRAY_SIZE(names); i++) {
+		if (i) {
+			err = kvcache_dump_bytes(buf, size, pos, " ", 1);
+			if (err)
+				return err;
+		}
+		err = kvcache_dump_append(buf, size, pos, names[i], strlen(names[i]));
 		if (err)
 			return err;
 	}
-	return 0;
+
+	read_lock_irqsave(&node->lock, flags);
+	kvcache_node_copy(&value, node);
+	read_unlock_irqrestore(&node->lock, flags);
+
+	err = kvcache_dump_value(&value, buf, size, pos);
+	kvcache_node_clear(&value);
+	return err;
+}
+
+int kvcache_dump(struct kvcache_dict *dict, const char *module_name,
+		 const char *dict_name, char *buf, size_t size, size_t *pos)
+{
+	struct kvcache_node **nodes, *node;
+	unsigned long flags;
+	size_t i, count = 0;
+	int err = 0;
+
+	if (!kvcache_dict_ready(dict) || !atomic_read(&dict->count))
+		return 0;
+
+	nodes = kmalloc_array(dict->capacity, sizeof(*nodes), GFP_KERNEL);
+	if (!nodes)
+		return -ENOMEM;
+
+	/* Pin the keys under the tree lock, then format without holding it. */
+	read_lock_irqsave(&dict->lock, flags);
+	RB_FOREACH(node, kvcache, &dict->root) {
+		kvcache_node_hold(node);
+		nodes[count++] = node;
+	}
+	read_unlock_irqrestore(&dict->lock, flags);
+
+	for (i = 0; i < count; i++) {
+		err = kvcache_dump_row(module_name, dict_name, nodes[i], buf, size, pos);
+		if (err)
+			break;
+	}
+	for (i = 0; i < count; i++)
+		kvcache_node_drop(nodes[i]);
+	kfree(nodes);
+	return err;
 }
 
 /******************************** object cache *******************************/

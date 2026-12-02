@@ -46,12 +46,12 @@ Description:
 		as <hidden>, without disclosing an address. Empty dictionaries
 		produce no rows.
 
-		A successful enumeration is a point-in-time view of the
-		exported data. Sustained updates may cause EAGAIN; retry with
-		backoff. Output up to and including 65536 bytes is accepted;
-		oversized output fails with E2BIG rather than being truncated.
-		Once prepared, the result remains unchanged across partial
-		reads on that open unless replaced by a write.
+		Enumeration is best effort. Rows may reflect different times,
+		even within one dictionary; concurrent additions or deletions
+		may or may not appear. Output up to and including 65536 bytes is
+		accepted; oversized output fails with E2BIG rather than being
+		truncated. Once prepared, the result remains unchanged across
+		partial reads on that open unless replaced by a write.
 
 		This is a stream interface: seek and positioned I/O are not
 		supported. Descriptors shared by dup() or fork() also share the

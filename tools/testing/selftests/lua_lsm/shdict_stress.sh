@@ -35,7 +35,9 @@ reader()
 {
 	i=1
 	while [ "$i" -le "$ROUNDS" ]; do
-		"$(dirname -- "$0")/shdict_snapshot" --check || exit 1
+		dump=$(cat "$SHDICT") || exit 1
+		printf '%s\n' "$dump" |
+			grep -Fxq 'stress runtime ready boolean true' || exit 1
 		cat /proc/version > /dev/null || exit 1
 		i=$((i + 1))
 	done

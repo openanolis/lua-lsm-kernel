@@ -6,9 +6,10 @@ upstream. Task 1 RISC-V support is separate (PR #33); RV64 KASAN runs also
 used the stack-unpoison follow-up in integration commit `aef506b09`. Neither
 architecture change is part of this submission. See README prerequisites.
 
-Historical baseline, before the consistent-enumeration extension. The later
-2026-10-27 snapshot validation section below supersedes its enumeration
-contract; the following performance numbers are NOT results for that change.
+Earlier sections record historical implementations. The 2026-10-27
+consistent snapshot was an experiment and is no longer the interface
+contract. See the ABI document for current enumeration behavior. None of the
+historical performance numbers measures the current revision.
 
 Behavioral source revision: `fbd486345` (and the preceding two local commits).
 This record and analyzer-help changes do not alter the measured kernel code.
@@ -197,3 +198,20 @@ with `-Werror`. The two-vCPU QEMU full suite passed in the normal kernel
 enumeration row instead of treating an empty result as success.
 The separate fault-injection run passed all five cases: cold VM/bridge,
 string set, string get, enumeration and open.
+
+## PR #37 best-effort enumeration follow-up — 2026-12-02
+
+The read view can mix rows from different times; it does not retry when
+writers modify dictionaries. SRCU, tree/node locking and references still
+protect the values, and partial reads of a prepared result remain stable.
+Cross-module point-in-time snapshot tests are no longer applicable. The
+boundary suite checks that a partial read retains its original bytes across
+deletion and dictionary creation, and that a fresh open sees those changes.
+
+Built normal and KASAN/lockdep RV64 configurations and static selftests
+with `-Werror` on the actual Task 2 branch. The two-vCPU full QEMU runs
+passed 47 PoC checks, 11 boundary cases, five shared-FD cases, and the
+concurrent stress test. Normal and debug builds completed 20 and 10
+unregister/re-register rounds respectively. The five debug allocation-fault
+cases also passed and recovered. These runs did not repeat the historical
+kmemleak or A/B performance experiments.
