@@ -43,6 +43,8 @@ __setup("lua.nodebug", disable_debug);
 /* Flag indicating whether initialization completed */
 int lua_lsm_initialized __initdata;
 
+static int lua_state_alloc(struct lvm_state *lvm);
+
 /********************************* lsm hook *********************************/
 
 struct list_head lsm_modules = LIST_HEAD_INIT(lsm_modules);
@@ -209,16 +211,28 @@ lvm_get_from_task(const struct task_struct *task, bool exclusive)
 {
 	struct lua_lsm_task *llt = lua_lsm_task(task);
 	struct lvm_state *lvm = &llt->lvm;
-	int n = refcount_acquire(&lvm->refcount);
+	int err;
+	int n;
 
-	if (exclusive && n != 1) {
-		refcount_release(&lvm->refcount);
-		return NULL;
-	}
+	n = refcount_acquire(&lvm->refcount);
+	if (exclusive && n != 1)
+		goto out;
+
 	WARN_ON(n != 1);
 	KASSERT(n == 1, ("<%s> Lua VM is reused, refcount = %d\n",
 			 task->comm, n));
+
+	if (!lvm->L) {
+		err = lua_state_alloc(lvm);
+		if (err)
+			goto out;
+	}
+
 	return lvm->L;
+
+out:
+	refcount_release(&lvm->refcount);
+	return NULL;
 }
 
 static void lvm_put_to_task(const struct task_struct *task, lua_State *L)
@@ -597,11 +611,9 @@ static int lua_state_alloc(struct lvm_state *lvm)
 
 static void lua_state_free(struct lvm_state *lvm)
 {
-	if (lvm->L) {
-		lvm_stats_vmfree();
-		lua_close(lvm->L);
-		lvm->L = NULL;
-	}
+	lvm_stats_vmfree();
+	lua_close(lvm->L);
+	lvm->L = NULL;
 }
 
 /********************************** module **********************************/
@@ -1088,15 +1100,9 @@ int task_blob_init(struct task_struct *task)
 {
 	struct lua_lsm_task *llt = lua_lsm_task(task);
 	struct lvm_state *lvm = &llt->lvm;
-	int err;
 
 	kvcache_dict_init(&llt->dict);
-
 	refcount_init(&lvm->refcount, 0);
-	err = lua_state_alloc(lvm);
-	if (err)
-		return err;
-
 	return 0;
 }
 
@@ -1104,8 +1110,11 @@ void task_blob_free(struct task_struct *task)
 {
 	struct lua_lsm_task *llt = lua_lsm_task(task);
 	struct lvm_state *lvm = &llt->lvm;
-	lua_modules_free(task, lvm->L);
-	lua_state_free(lvm);
+
+	if (lvm->L) {
+		lua_modules_free(task, lvm->L);
+		lua_state_free(lvm);
+	}
 	kvcache_dict_free(&llt->dict);
 }
 

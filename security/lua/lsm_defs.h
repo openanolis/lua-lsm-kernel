@@ -129,6 +129,8 @@
 		if (atomic_read(&lsm_func_stats[__LL_NR_ ## NAME].nhooks) == 0)		\
 			return ret;							\
 		L = lvm_get();								\
+		if (!L)									\
+			return -ENOMEM;							\
 		lua_pushcfunction(L, lua_traceback);					\
 		lua_pushthread(L);							\
 		lua_getfenv(L, -1);			/* save thread.fenv */		\
