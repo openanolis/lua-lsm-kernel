@@ -1101,7 +1101,6 @@ int task_blob_init(struct task_struct *task)
 	struct lua_lsm_task *llt = lua_lsm_task(task);
 	struct lvm_state *lvm = &llt->lvm;
 
-	kvcache_dict_init(&llt->dict);
 	refcount_init(&lvm->refcount, 0);
 	return 0;
 }
@@ -1115,7 +1114,6 @@ void task_blob_free(struct task_struct *task)
 		lua_modules_free(task, lvm->L);
 		lua_state_free(lvm);
 	}
-	kvcache_dict_free(&llt->dict);
 }
 
 static bool lsm_func_hook_skipped(unsigned int nr)
