@@ -410,6 +410,28 @@ static int fs_path_dentry(lua_State *L)
 	return 1;
 }
 
+static int fs_path_path(lua_State *L)
+{
+	struct path *path = topath(L, 1);
+
+	if (!lua_isnoneornil(L, 2)) {
+		struct dentry *dentry = todentry(L, 2);
+		struct path target = {
+			.mnt = path->mnt,
+			.dentry = dentry,
+		};
+
+		if (unlikely(dentry->d_sb != path->mnt->mnt_sb)) {
+			lua_pushnil(L);
+			lua_pushstring(L, errname(-EXDEV));
+			return 2;
+		}
+		return aux_path(L, &target);
+	}
+
+	return aux_path(L, path);
+}
+
 static int fs_path_eq(lua_State *L)
 {
 	struct path *path1 = topath(L, 1);
@@ -422,10 +444,10 @@ static int fs_path_eq(lua_State *L)
 static int meth_path_tostring(lua_State *L)
 {
 	struct path *path = topath(L, 1);
-	int nres = aux_dentry_path(L, path->dentry, 0);
+	int nres = aux_path(L, path);
 
 	if (nres == 2)
-		lua_pushfstring(L, "path: <err = %d>", lua_tostring(L, -1));
+		lua_pushfstring(L, "path: <err = %s>", lua_tostring(L, -1));
 	else
 		lua_pushfstring(L, "path: '%s'", lua_tostring(L, -1));
 	return 1;
@@ -434,6 +456,7 @@ static int meth_path_tostring(lua_State *L)
 static const luaL_Reg fs_path_meth[] = {
 	{ "vfsmount",	fs_path_vfsmount	},
 	{ "dentry",	fs_path_dentry		},
+	{ "path",	fs_path_path		},
 	{ "__eq",	fs_path_eq		},
 	{ "__tostring",	meth_path_tostring	},
 	{ NULL, NULL }

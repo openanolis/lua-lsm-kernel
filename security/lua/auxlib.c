@@ -11,6 +11,10 @@
 #include <linux/bitops.h>
 #include <linux/slab.h>
 #include <linux/fs.h>
+#include <linux/fs_struct.h>
+#include <linux/mount.h>
+#include <linux/path.h>
+#include <linux/rcupdate.h>
 #include <linux/string.h>
 #include <linux/errname.h>
 #include <linux/security.h>
@@ -449,6 +453,70 @@ int aux_file_path(lua_State *L, struct file *filp)
 	}
 	if (buf)
 		kfree(buf);
+	return nres;
+}
+
+static char *resolve_process_path(const struct path *p, char *buf, int buflen)
+{
+	struct path root;
+	unsigned int seq;
+	char *res;
+
+	if (p->dentry->d_op && p->dentry->d_op->d_dname &&
+	    (!IS_ROOT(p->dentry) || p->dentry != p->mnt->mnt_root))
+		return p->dentry->d_op->d_dname(p->dentry, buf, buflen);
+
+	if (unlikely(d_unlinked(p->dentry) && d_is_positive(p->dentry)))
+		return ERR_PTR(-ENOENT);
+
+	rcu_read_lock();
+	do {
+		seq = read_seqbegin(&current->fs->seq);
+		root.mnt = READ_ONCE(current->fs->root.mnt);
+		root.dentry = READ_ONCE(current->fs->root.dentry);
+	} while (read_seqretry(&current->fs->seq, seq));
+	res = __d_path(p, &root, buf, buflen);
+	rcu_read_unlock();
+
+	return res;
+}
+
+int aux_path(lua_State *L, const struct path *p)
+{
+	char buffer[256];
+	char *buf = NULL;
+	char *path;
+	int nres;
+
+	if (unlikely(!current->fs)) {
+		lua_pushnil(L);
+		lua_pushstring(L, errname(-ESRCH));
+		return 2;
+	}
+
+	path = resolve_process_path(p, buffer, sizeof(buffer));
+	if (PTR_ERR(path) == -ENAMETOOLONG) {
+		buf = kmalloc(PATH_MAX, lua_lsm_gfp());
+		if (!buf) {
+			lua_pushnil(L);
+			lua_pushstring(L, errname(-ENOMEM));
+			return 2;
+		}
+		path = resolve_process_path(p, buf, PATH_MAX);
+	}
+	if (!path) {
+		lua_pushnil(L);
+		lua_pushstring(L, errname(-ENOENT));
+		nres = 2;
+	} else if (IS_ERR(path)) {
+		lua_pushnil(L);
+		lua_pushstring(L, errname(PTR_ERR(path)));
+		nres = 2;
+	} else {
+		lua_pushstring(L, path);
+		nres = 1;
+	}
+	kfree(buf);
 	return nres;
 }
 
