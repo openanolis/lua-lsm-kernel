@@ -146,6 +146,7 @@
 	LUA_OBJECT(object,	fs,		backingfile,	struct file *,		NULL)	\
 	LUA_OBJECT(object,	fs,		superblock,	struct super_block *,	NULL)	\
 	LUA_OBJECT(func,	fs,		dentry,		struct dentry *,	NULL)	\
+	LUA_OBJECT(func,	fs,		fileattr,	struct file_kattr *,	NULL)	\
 	LUA_OBJECT(func,	fs,		binprm,		struct linux_binprm *,	NULL)	\
 	LUA_OBJECT(func,	fs,		path,		struct path *,		NULL)	\
 	LUA_OBJECT(func,	fs,		fscontext,	struct fs_context *,	NULL)	\
