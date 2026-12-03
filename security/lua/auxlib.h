@@ -14,6 +14,7 @@
 struct cred;
 struct dentry;
 struct file;
+struct path;
 struct user_namespace;
 
 static inline gfp_t lua_lsm_gfp(void)
@@ -87,6 +88,7 @@ struct const_value {
 void setconst(lua_State *L, const struct const_value *cv);
 
 int aux_file_path(lua_State *L, struct file *filp);
+int aux_path(lua_State *L, const struct path *p);
 int aux_dentry_path(lua_State *L, struct dentry *dentry, int rawpath);
 
 int arg2cap(lua_State *L, int idx);
