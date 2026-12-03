@@ -221,6 +221,37 @@ static int fs_inode_mode(lua_State *L)
 	return 0;
 }
 
+/* Query current inode flags without filesystem I/O. */
+static int fs_inode_flags(lua_State *L)
+{
+	static const struct cflag_opt opts[] = {
+		{ "append",	S_APPEND	},
+		{ "immutable",	S_IMMUTABLE	},
+		{ "sync",	S_SYNC		},
+		{ "noatime",	S_NOATIME	},
+		{ "dirsync",	S_DIRSYNC	},
+		{ NULL,	0 }
+	};
+	struct inode *inode = toinode(L, 1);
+	unsigned int value = READ_ONCE(inode->i_flags);
+	int top = lua_gettop(L);
+
+	if (top >= 2) {
+		int start = (top == 2) ? 2 : 3;
+		int and = lua_isboolean(L, 2) && lua_toboolean(L, 2);
+		unsigned int flags = tocflags(L, start, top, opts, 0);
+		unsigned int res = value & flags;
+
+		lua_pushboolean(L, and ? res == flags : (int)res);
+		return 1;
+	}
+	if (top == 1) {
+		table_fromopts(L, opts, 0, value);
+		return 1;
+	}
+	return 0;
+}
+
 static int fs_inode_ids(lua_State *L)
 {
 	struct inode *inode = toinode(L, 1);
@@ -246,6 +277,7 @@ static const luaL_Reg fs_inode_meth[] = {
 	{ "size",	fs_inode_size		},
 	{ "filetype",	fs_inode_filetype	},
 	{ "mode",	fs_inode_mode		},
+	{ "flags",	fs_inode_flags		},
 	{ "ids",	fs_inode_ids		},
 	{ "__tostring",	meth_inode_tostring	},
 	{ NULL, NULL }
