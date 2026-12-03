@@ -6,8 +6,11 @@
  */
 
 #include "debug.h"
+#include <linux/errname.h>
 #include <linux/fs.h>
 #include <linux/fs_context.h>
+#include <linux/mount.h>
+#include <linux/stat.h>
 #include <linux/xattr.h>
 #include <linux/binfmts.h>
 #include <linux/lua.h>
@@ -515,9 +518,34 @@ static int fs_vfsmount_mntidmap(lua_State *L)
 	return 1;
 }
 
+#ifdef STATX_MNT_ID_UNIQUE
+static int fs_vfsmount_mnt_id_unique(lua_State *L)
+{
+	struct vfsmount *mnt = tovfsmount(L, 1);
+
+	if (unlikely(!mnt)) {
+		lua_pushnil(L);
+		lua_pushstring(L, errname(-EINVAL));
+		return 2;
+	}
+
+	lua_pushinteger(L, (lua_Integer)vfsmount_id_unique(mnt));
+	return 1;
+}
+#else
+static int fs_vfsmount_mnt_id_unique(lua_State *L)
+{
+	tovfsmount(L, 1);
+	lua_pushnil(L);
+	lua_pushstring(L, errname(-EOPNOTSUPP));
+	return 2;
+}
+#endif
+
 static const luaL_Reg fs_vfsmount_meth[] = {
-	{ "superblock",	fs_vfsmount_superblock	},
-	{ "mntidmap",	fs_vfsmount_mntidmap	},
+	{ "superblock",		fs_vfsmount_superblock		},
+	{ "mntidmap",		fs_vfsmount_mntidmap		},
+	{ "mnt_id_unique",	fs_vfsmount_mnt_id_unique	},
 	{ NULL, NULL }
 };
 
