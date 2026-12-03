@@ -1770,6 +1770,8 @@ LUA_LSM_INT_DEFINE1(file_truncate, struct file *, file)
  */
 LUA_LSM_PREPARE_DEFINE2(task_alloc, struct task_struct *, task, u64, clone_flags)
 {
+	struct lua_lsm_task *llt = lua_lsm_task(task);
+	kvcache_dict_init(&llt->dict);
 	return task_blob_init(task);
 }
 
@@ -1788,7 +1790,9 @@ LUA_LSM_INT_DEFINE2(task_alloc, struct task_struct *, task, u64, clone_flags)
  */
 LUA_LSM_POSTPONE_DEFINE1(task_free, struct task_struct *, task)
 {
+	struct lua_lsm_task *llt = lua_lsm_task(task);
 	task_blob_free(task);
+	kvcache_dict_free(&llt->dict);
 }
 
 /**
