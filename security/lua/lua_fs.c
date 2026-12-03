@@ -7,6 +7,7 @@
 
 #include "debug.h"
 #include <linux/fs.h>
+#include <linux/fileattr.h>
 #include <linux/fs_context.h>
 #include <linux/xattr.h>
 #include <linux/binfmts.h>
@@ -376,6 +377,78 @@ static const luaL_Reg fs_file_gc_meth[] = {
 	{ NULL, NULL }
 };
 
+/******************************** fileattr ********************************/
+
+static int fs_fileattr_flags(lua_State *L)
+{
+	static const struct cflag_opt opts[] = {
+		{ "append",	FS_APPEND_FL	},
+		{ "immutable",	FS_IMMUTABLE_FL	},
+		{ "sync",	FS_SYNC_FL	},
+		{ "noatime",	FS_NOATIME_FL	},
+		{ "dirsync",	FS_DIRSYNC_FL	},
+		{ NULL,	0 }
+	};
+	const struct file_kattr *fa = tofileattr(L, 1);
+	int top = lua_gettop(L);
+
+	if (top >= 2) {
+		int start = (top == 2) ? 2 : 3;
+		int and = lua_isboolean(L, 2) && lua_toboolean(L, 2);
+		unsigned int flags = tocflags(L, start, top, opts, 0);
+		unsigned int res = fa->flags & flags;
+
+		lua_pushboolean(L, and ? res == flags : (int)res);
+		return 1;
+	}
+	if (top == 1) {
+		table_fromopts(L, opts, 0, fa->flags);
+		return 1;
+	}
+	return 0;
+}
+
+static int fs_fileattr_xflags(lua_State *L)
+{
+	static const struct cflag_opt opts[] = {
+		{ "append",	FS_XFLAG_APPEND		},
+		{ "immutable",	FS_XFLAG_IMMUTABLE	},
+		{ "sync",	FS_XFLAG_SYNC		},
+		{ "noatime",	FS_XFLAG_NOATIME	},
+		{ NULL,	0 }
+	};
+	const struct file_kattr *fa = tofileattr(L, 1);
+	int top = lua_gettop(L);
+
+	if (top >= 2) {
+		int start = (top == 2) ? 2 : 3;
+		int and = lua_isboolean(L, 2) && lua_toboolean(L, 2);
+		unsigned int flags = tocflags(L, start, top, opts, 0);
+		unsigned int res = fa->fsx_xflags & flags;
+
+		lua_pushboolean(L, and ? res == flags : (int)res);
+		return 1;
+	}
+	if (top == 1) {
+		table_fromopts(L, opts, 0, fa->fsx_xflags);
+		return 1;
+	}
+	return 0;
+}
+
+static int fs_fileattr_projid(lua_State *L)
+{
+	lua_pushinteger(L, tofileattr(L, 1)->fsx_projid);
+	return 1;
+}
+
+static const luaL_Reg fs_fileattr_meth[] = {
+	{ "flags",	fs_fileattr_flags	},
+	{ "xflags",	fs_fileattr_xflags	},
+	{ "projid",	fs_fileattr_projid	},
+	{ NULL, NULL }
+};
+
 /********************************** binprm **********************************/
 
 #define DEF_BINPRM_FIELD(type, name)					\
@@ -591,6 +664,7 @@ LUALIB_API int luaopen_fs(lua_State *L)
 	create_dentry_meta(L, fs_dentry_meth, NULL);
 	create_inode_meta(L, fs_inode_meth, NULL);
 	create_file_meta(L, fs_file_meth, fs_file_gc_meth);
+	create_fileattr_meta(L, fs_fileattr_meth, NULL);
 	create_binprm_meta(L, fs_binprm_meth, NULL);
 	create_path_meta(L, fs_path_meth, NULL);
 	create_superblock_meta(L, fs_superblock_meth, NULL);

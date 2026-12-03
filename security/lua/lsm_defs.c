@@ -1219,25 +1219,26 @@ LUA_LSM_VOID_DEFINE2(inode_post_removexattr, struct dentry *, dentry,
 }
 
 /**
- * TODO: inode_file_setattr
+ * inode_file_setattr
  * Default: 0
  */
 LUA_LSM_INT_DEFINE2(inode_file_setattr, struct dentry *, dentry,
 		struct file_kattr *, fa)
 {
 	*newdentry(L) = dentry;
-	lua_pushnil(L);	/* TODO: fa */
+	*newfileattr(L) = fa;
 }
 
 /**
- * TODO: inode_file_getattr
+ * inode_file_getattr
  * Default: 0
  */
 LUA_LSM_INT_DEFINE2(inode_file_getattr, struct dentry *, dentry,
 		struct file_kattr *, fa)
 {
 	*newdentry(L) = dentry;
-	lua_pushnil(L);	/* TODO: fa */
+	/* Preserve the fa argument slot; actual attributes are not fetched yet. */
+	lua_pushnil(L);
 }
 
 /**
