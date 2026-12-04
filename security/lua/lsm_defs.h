@@ -275,9 +275,14 @@ static inline bool lua_lsm_hook_has_inactive_cleanup(unsigned int nr)
 					srcu_read_lock_held(&modules_ss)) {		\
 			if (!__BITMAP_ISSET(__LL_NR_ ## NAME, &module->hookfuncs))	\
 				continue;						\
-			if (module->state != LMS_STATE_LIVE)				\
+			if (READ_ONCE(module->state) != LMS_STATE_LIVE)			\
 				continue;						\
 			lua_getfield(L, -1, module->name);				\
+			/* Unregister may have stopped this lazy load. */		\
+			if (lua_isnil(L, -1)) {					\
+				lua_pop(L, 1);						\
+				continue;						\
+			}								\
 			lua_getfield(L, -1, #NAME);					\
 			WARN_ON(lua_gettop(L) != 6);					\
 			/* stack: [traceback, thread, env, _MODULES, _M, lfunc] */	\
