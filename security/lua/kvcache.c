@@ -656,6 +656,6 @@ static const luaL_Reg shdict_meth[] = {
 
 int shdict_init(lua_State *L)
 {
-	createmeta(L, METH_SHARED_DICT, "shdict", shdict_meth, NULL, 1);
+	createmeta(L, METH_SHARED_DICT, shdict_meth, NULL, 1);
 	return 0;
 }

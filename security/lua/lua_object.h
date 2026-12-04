@@ -15,7 +15,7 @@
 
 #define CURR_ENV	"_CURR_ENV"
 
-#define METHOD_NAME(name)	("method." #name)
+#define METHOD_NAME_STD(name)	("method." #name ".std")
 #define METHOD_NAME_RAW(name)	("method." #name ".raw")
 #define METHOD_NAME_GC(name)	("method." #name ".gc")
 
@@ -72,7 +72,7 @@
 	}
 
 #define LUA_OBJECT_BLOB_FUNCS_DEFINE(name, ctype, d, blob)					\
-	LUA_OBJECT_META_DEFINE(name, ctype, d, METHOD_NAME(name))				\
+	LUA_OBJECT_META_DEFINE(name, ctype, d, METHOD_NAME_STD(name))				\
 	LUA_OBJECT_META_DEFINE(raw ## name, ctype, d, METHOD_NAME_RAW(name))			\
 	LUA_OBJECT_META_DEFINE(gc ## name, ctype, d, METHOD_NAME_GC(name))			\
 	LUA_OBJECT_KVCACHE_FUNC(name, ctype, blob, kvcache_get, get)				\
@@ -96,12 +96,12 @@
 			{ "type",		rawmeth_ ## name ## _type		},	\
 			{ NULL, NULL }								\
 		};										\
-		createmeta3(L, #name, basemeths, METHOD_NAME_GC(name), gc,			\
-			METHOD_NAME(name), funcs, METHOD_NAME_RAW(name), rawmeths);		\
+		createmeta3(L, basemeths, METHOD_NAME_GC(name), gc,				\
+			METHOD_NAME_STD(name), funcs, METHOD_NAME_RAW(name), rawmeths);		\
 	}
 
 #define LUA_OBJECT_func_DEFINE(name, ctype, d)							\
-	LUA_OBJECT_META_DEFINE(name, ctype, d, METHOD_NAME(name))				\
+	LUA_OBJECT_META_DEFINE(name, ctype, d, METHOD_NAME_STD(name))				\
 	LUA_OBJECT_META_DEFINE(raw ## name, ctype, d, METHOD_NAME_RAW(name))			\
 	LUA_OBJECT_META_DEFINE(gc ## name, ctype, d, METHOD_NAME_GC(name))			\
 	LUA_OBJECT_FUNCS_DEFINE(name, ctype, 0)							\
@@ -116,8 +116,8 @@
 			{ "type",		rawmeth_ ## name ## _type		},	\
 			{ NULL, NULL }								\
 		};										\
-		createmeta3(L, #name, basemeths, METHOD_NAME_GC(name), gc,			\
-			METHOD_NAME(name), funcs, METHOD_NAME_RAW(name), rawmeths);		\
+		createmeta3(L, basemeths, METHOD_NAME_GC(name), gc,				\
+			METHOD_NAME_STD(name), funcs, METHOD_NAME_RAW(name), rawmeths);		\
 	}
 
 #define LUA_OBJECT_task_DEFINE(name, ctype, d)							\

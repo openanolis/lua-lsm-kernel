@@ -67,13 +67,13 @@ void table_fromopts(lua_State *L, const struct cflag_opt *opts,
 		    unsigned int bitfield, unsigned int mask);
 
 void **newcptr(lua_State *L, const char *metatable);
-void createmeta(lua_State *L, const char *tname, const char *name,
+void createmeta(lua_State *L, const char *tname,
 		const luaL_Reg *meth, const luaL_Reg *base, int pop);
 void *checkudata(lua_State *L, int ud, const char *name);
 
-void createmeta3(lua_State *L, const char *name, const luaL_Reg *base,
+void createmeta3(lua_State *L, const luaL_Reg *base,
 		 const char *tname_gc, const luaL_Reg *funcs_gc,
-		 const char *tname, const luaL_Reg *funcs,
+		 const char *tname_std, const luaL_Reg *funcs_std,
 		 const char *tname_raw, const luaL_Reg *funcs_raw);
 void *checkudata3(lua_State *L, int ud, const char *tname);
 

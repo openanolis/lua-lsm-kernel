@@ -318,11 +318,11 @@ void **newcptr(lua_State *L, const char *metatable)
 	return p;
 }
 
-void createmeta(lua_State *L, const char *tname, const char *name,
+void createmeta(lua_State *L, const char *tname,
 		const luaL_Reg *meth, const luaL_Reg *base, int pop)
 {
 	luaL_newmetatable(L, tname);
-	/* metatable.__metatable = error_message */
+	/* metatable.__metatable = 'error message' */
 	lua_pushstring(L, "cannot set a protected metatable");
 	lua_setfield(L, -2, "__metatable");
 
@@ -356,23 +356,23 @@ void *checkudata(lua_State *L, int ud, const char *name)
 }
 
 /*
- *           meta           meta
- * [ [ gc ] ------> regular ] ------> raw
+ *            meta           meta
+ * [ [ gc ] -------> std ] -------> raw
  */
-void createmeta3(lua_State *L, const char *name, const luaL_Reg *base,
+void createmeta3(lua_State *L, const luaL_Reg *base,
 		 const char *tname_gc, const luaL_Reg *funcs_gc,
-		 const char *tname, const luaL_Reg *funcs,
+		 const char *tname_std, const luaL_Reg *funcs_std,
 		 const char *tname_raw, const luaL_Reg *funcs_raw)
 {
-	if (funcs_gc && funcs)
-		createmeta(L, tname_gc, name, funcs_gc, base, 0);
+	if (funcs_gc && funcs_std)
+		createmeta(L, tname_gc, funcs_gc, base, 0);
 
-	/* Always create regular metatable and raw metatable. */
-	createmeta(L, tname, name, funcs, base, 0);
-	createmeta(L, tname_raw, name, funcs_raw, base, 0);
+	/* Always create standard metatable and raw metatable. */
+	createmeta(L, tname_std, funcs_std, base, 0);
+	createmeta(L, tname_raw, funcs_raw, base, 0);
 	lua_setmetatable(L, -2);
 
-	if (funcs_gc && funcs)
+	if (funcs_gc && funcs_std)
 		lua_setmetatable(L, -2);
 
 	lua_pop(L, 1);
