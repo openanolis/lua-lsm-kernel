@@ -96,6 +96,7 @@ extern void mark_mounts_for_expiry(struct list_head *mounts);
 extern bool path_is_mountpoint(const struct path *path);
 
 extern bool our_mnt(struct vfsmount *mnt);
+extern u64 vfsmount_id_unique(const struct vfsmount *mnt);
 
 extern struct vfsmount *kern_mount(struct file_system_type *);
 extern void kern_unmount(struct vfsmount *mnt);

@@ -6329,6 +6329,11 @@ bool our_mnt(struct vfsmount *mnt)
 	return check_mnt(real_mount(mnt));
 }
 
+u64 vfsmount_id_unique(const struct vfsmount *mnt)
+{
+	return container_of(mnt, const struct mount, mnt)->mnt_id_unique;
+}
+
 bool current_chrooted(void)
 {
 	/* Does the current process have a non-standard root */

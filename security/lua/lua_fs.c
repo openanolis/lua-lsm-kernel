@@ -6,8 +6,11 @@
  */
 
 #include "debug.h"
+#include <linux/errname.h>
 #include <linux/fs.h>
 #include <linux/fs_context.h>
+#include <linux/mount.h>
+#include <linux/stat.h>
 #include <linux/xattr.h>
 #include <linux/binfmts.h>
 #include <linux/lua.h>
@@ -407,6 +410,28 @@ static int fs_path_dentry(lua_State *L)
 	return 1;
 }
 
+static int fs_path_path(lua_State *L)
+{
+	struct path *path = topath(L, 1);
+
+	if (!lua_isnoneornil(L, 2)) {
+		struct dentry *dentry = todentry(L, 2);
+		struct path target = {
+			.mnt = path->mnt,
+			.dentry = dentry,
+		};
+
+		if (unlikely(dentry->d_sb != path->mnt->mnt_sb)) {
+			lua_pushnil(L);
+			lua_pushstring(L, errname(-EXDEV));
+			return 2;
+		}
+		return aux_path(L, &target);
+	}
+
+	return aux_path(L, path);
+}
+
 static int fs_path_eq(lua_State *L)
 {
 	struct path *path1 = topath(L, 1);
@@ -419,10 +444,10 @@ static int fs_path_eq(lua_State *L)
 static int meth_path_tostring(lua_State *L)
 {
 	struct path *path = topath(L, 1);
-	int nres = aux_dentry_path(L, path->dentry, 0);
+	int nres = aux_path(L, path);
 
 	if (nres == 2)
-		lua_pushfstring(L, "path: <err = %d>", lua_tostring(L, -1));
+		lua_pushfstring(L, "path: <err = %s>", lua_tostring(L, -1));
 	else
 		lua_pushfstring(L, "path: '%s'", lua_tostring(L, -1));
 	return 1;
@@ -431,6 +456,7 @@ static int meth_path_tostring(lua_State *L)
 static const luaL_Reg fs_path_meth[] = {
 	{ "vfsmount",	fs_path_vfsmount	},
 	{ "dentry",	fs_path_dentry		},
+	{ "path",	fs_path_path		},
 	{ "__eq",	fs_path_eq		},
 	{ "__tostring",	meth_path_tostring	},
 	{ NULL, NULL }
@@ -515,9 +541,34 @@ static int fs_vfsmount_mntidmap(lua_State *L)
 	return 1;
 }
 
+#ifdef STATX_MNT_ID_UNIQUE
+static int fs_vfsmount_mnt_id_unique(lua_State *L)
+{
+	struct vfsmount *mnt = tovfsmount(L, 1);
+
+	if (unlikely(!mnt)) {
+		lua_pushnil(L);
+		lua_pushstring(L, errname(-EINVAL));
+		return 2;
+	}
+
+	lua_pushinteger(L, (lua_Integer)vfsmount_id_unique(mnt));
+	return 1;
+}
+#else
+static int fs_vfsmount_mnt_id_unique(lua_State *L)
+{
+	tovfsmount(L, 1);
+	lua_pushnil(L);
+	lua_pushstring(L, errname(-EOPNOTSUPP));
+	return 2;
+}
+#endif
+
 static const luaL_Reg fs_vfsmount_meth[] = {
-	{ "superblock",	fs_vfsmount_superblock	},
-	{ "mntidmap",	fs_vfsmount_mntidmap	},
+	{ "superblock",		fs_vfsmount_superblock		},
+	{ "mntidmap",		fs_vfsmount_mntidmap		},
+	{ "mnt_id_unique",	fs_vfsmount_mnt_id_unique	},
 	{ NULL, NULL }
 };
 

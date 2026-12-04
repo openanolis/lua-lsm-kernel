@@ -94,6 +94,16 @@ Inode (`inode`):
 - `inode:ids()` -> uid, gid
 
 Dentry (`dentry`):
-- `dentry:path()` -> path string
+- `dentry:path([raw])` -> filesystem-relative path string or nil, err
+
+Path (`path`):
+- `path:path([entry])` -> mount-aware path string as seen by the caller (for `path`, or for `entry` under `path`'s mount), or nil, err for unreachable or unlinked targets
+- `path:vfsmount()` -> vfsmount object
+- `path:dentry()` -> dentry object
+
+Vfsmount (`vfsmount`):
+- `vfsmount:mnt_id_unique()` -> unique 64-bit mount ID matching `statx(STATX_MNT_ID_UNIQUE)`, or nil, err (read-only)
+- `vfsmount:superblock()` -> superblock object
+- `vfsmount:mntidmap()` -> mnt_idmap object
 
 For a full list, see the method tables in `lua_kernel.c` and `lua_fs.c`.
