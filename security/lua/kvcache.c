@@ -229,7 +229,7 @@ kvcache_module_link(struct kvcache_dict *dict,
 	} else {
 		atomic_inc(&dict->count);
 		if (module) {
-			WARN_ON(module->state != LMS_STATE_LIVE);
+			/* The object's environment pins module, including during GC. */
 			spin_lock(&module->kvnodes_lock);
 			list_add_tail_rcu(&node->modlist, &module->kvnodes);
 			atomic_inc(&module->kvnodes_count);
@@ -565,26 +565,24 @@ static struct lua_lsm_module *module_from_object_fenv(lua_State *L, int idx)
 	struct lua_lsm_module *module;
 
 	lua_getfenv(L, 1);
-	lua_pushlightuserdata(L, MODULE_KEY);
-	lua_gettable(L, -2);
-	if (!lua_islightuserdata(L, -1)) {
+	module = lua_lsm_module_from_env(L, -1);
+	if (!module) {
 		const char * __maybe_unused key = luaL_checkstring(L, 2);
 
 		if (luaL_callmeta(L, 1, "__tostring")) {
 			__log_err("NO object.fenv: <%s> key = %s, top = %d [%s]\n",
 				  lua_tostring(L, -1), key, lua_gettop(L),
 				  luaL_typename(L, -1));
-			lua_pop(L, 3);
+			lua_pop(L, 2);
 		} else {
 			__log_err("NO object.fenv: key = %s, top = %d\n",
 				  key, lua_gettop(L));
-			lua_pop(L, 2);
+			lua_pop(L, 1);
 		}
 		return NULL;
 	}
 
-	module = lua_touserdata(L, -1);
-	lua_pop(L, 2);
+	lua_pop(L, 1);
 	return module;
 }
 
@@ -672,6 +670,25 @@ int lua_object_newindex(lua_State *L, struct kvcache_dict *dict)
 
 /******************************** shared dict ********************************/
 
+struct shdict_ref *lua_newshdict(lua_State *L)
+{
+	struct shdict_ref *ref = lua_newuserdata(L, sizeof(*ref));
+
+	ref->dict = NULL;
+	ref->module = NULL;
+	luaL_getmetatable(L, METH_SHARED_DICT);
+	lua_setmetatable(L, -2);
+	return ref;
+}
+
+static struct kvcache_dict *toshdict(lua_State *L, int idx)
+{
+	struct shdict_ref *ref = luaL_checkudata(L, idx, METH_SHARED_DICT);
+
+	luaL_argcheck(L, ref->dict, idx, "shared dictionary has been released");
+	return ref->dict;
+}
+
 static int shdict_set(lua_State *L)
 {
 	struct kvcache_dict *shdict = toshdict(L, 1);
@@ -724,7 +741,14 @@ static int shdict_tostring(lua_State *L)
 
 static int shdict_gc(lua_State *L)
 {
-	__log_info_ratelimited("shdict already freed by unregister\n");
+	struct shdict_ref *ref = luaL_checkudata(L, 1, METH_SHARED_DICT);
+	struct lua_lsm_module *module = ref->module;
+
+	if (module) {
+		ref->dict = NULL;
+		ref->module = NULL;
+		lua_lsm_module_put(module);
+	}
 	return 0;
 }
 

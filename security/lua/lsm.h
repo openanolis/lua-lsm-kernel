@@ -19,6 +19,8 @@
 #include <linux/u64_stats_sync.h>
 #include <linux/jump_label.h>
 #include <linux/lua.h>
+#include <linux/refcount.h>
+#include <linux/workqueue.h>
 #include "bitmap.h"
 #include "kvcache.h"
 
@@ -119,6 +121,9 @@ struct lua_lsm_module {
 	char *chunk;
 	size_t chunk_len;
 	atomic_t nloaded;
+	/* Registration, module environments and shared userdata own references. */
+	refcount_t refs;
+	struct work_struct release_work;
 	struct list_head shdicts;
 
 	/* Protects shdicts and shdict_count. */
@@ -144,6 +149,8 @@ bool lvm_current_task_teardown(void);
 
 int lua_lsm_module_register(const char *code, size_t len);
 int lua_lsm_module_unregister(const char *name);
+void lua_lsm_module_put(struct lua_lsm_module *module);
+struct lua_lsm_module *lua_lsm_module_from_env(lua_State *L, int idx);
 
 int modules_show(struct seq_file *m, void *v);
 

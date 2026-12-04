@@ -75,11 +75,12 @@ int lua_object_newindex(lua_State *L, struct kvcache_dict *dict);
 
 #define METH_SHARED_DICT	"meth_shared_dict"
 
-#define newshdict(L)							\
-	((struct kvcache_dict **)newcptr((L), METH_SHARED_DICT))
-#define toshdictp(L, idx)						\
-	((struct kvcache_dict **)luaL_checkudata((L), (idx), METH_SHARED_DICT))
-#define toshdict(L, idx)	(*toshdictp(L, idx))
+struct shdict_ref {
+	struct kvcache_dict *dict;
+	struct lua_lsm_module *module;
+};
+
+struct shdict_ref *lua_newshdict(lua_State *L);
 
 int shdict_init(lua_State *L);
 

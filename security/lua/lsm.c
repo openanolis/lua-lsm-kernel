@@ -372,19 +372,54 @@ static void lvm_pool_put(struct lvm_state *lvm)
 	}
 }
 
-static void lvm_vm_reset(struct lvm_state *lvm)
+static int lvm_collect(lua_State *L)
 {
-	lua_State *L = lvm->L;
+	lua_gc(L, LUA_GCCOLLECT, 0);
+	return 0;
+}
+
+static int lvm_teardown_call(lua_State *L, lua_CFunction func)
+{
+	int err;
+
+	err = lua_cpcall(L, func, NULL);
+	if (err) {
+		pr_err_ratelimited("Lua teardown failed: status = %d, %s\n", err,
+				   lua_type(L, -1) == LUA_TSTRING ?
+				   lua_tostring(L, -1) : "non-string error");
+		lua_pop(L, 1);
+	}
+	return err;
+}
+
+static int lvm_gc(lua_State *L)
+{
+	int err, i;
+
+	/*
+	 * A failed finalizer is removed from the pending list before it runs.
+	 * Continue collection, but bound retries because finalizers can create
+	 * more finalizable userdata on every collection cycle.
+	 */
+	for (i = 0; i < 32; i++) {
+		err = lvm_teardown_call(L, lvm_collect);
+		if (err != LUA_ERRRUN)
+			break;
+	}
+	return err;
+}
+
+static int lvm_vm_clear(lua_State *L)
+{
 	int modules_idx;
 	int keys_idx;
 	int loaded_idx;
 	int nkeys;
 	int i;
 
-	if (!L)
-		return;
-
 	lua_settop(L, 0);
+	/* Do not run finalizers while registry entries are being removed. */
+	lua_gc(L, LUA_GCSTOP, 0);
 	lua_pushnil(L);
 	lua_setfield(L, LUA_REGISTRYINDEX, CURR_ENV);
 
@@ -425,7 +460,14 @@ static void lvm_vm_reset(struct lvm_state *lvm)
 	}
 	lua_pop(L, 1);
 
-	lua_gc(L, LUA_GCCOLLECT, 0);
+	return 0;
+}
+
+static int lvm_vm_reset(struct lvm_state *lvm)
+{
+	int err = lvm_teardown_call(lvm->L, lvm_vm_clear);
+
+	return err ? err : lvm_gc(lvm->L);
 }
 
 static void lvm_mark_dirty(lua_State *L)
@@ -577,9 +619,46 @@ void lvm_put(lua_State *L)
 
 /********************************** sandbox **********************************/
 
+#define METH_MODULE "lua_lsm.module"
+
+static int lua_module_gc(lua_State *L)
+{
+	struct lua_lsm_module **p = luaL_checkudata(L, 1, METH_MODULE);
+	struct lua_lsm_module *module = *p;
+
+	if (module) {
+		*p = NULL;
+		lua_lsm_module_put(module);
+	}
+	return 0;
+}
+
+static const luaL_Reg module_meth[] = {
+	{ "__gc", lua_module_gc },
+	{ NULL, NULL }
+};
+
+struct lua_lsm_module *lua_lsm_module_from_env(lua_State *L, int idx)
+{
+	struct lua_lsm_module *module = NULL;
+
+	lua_pushvalue(L, idx);
+	lua_pushlightuserdata(L, MODULE_KEY);
+	lua_rawget(L, -2);
+	if (!lua_isnil(L, -1)) {
+		struct lua_lsm_module **p;
+
+		p = luaL_checkudata(L, -1, METH_MODULE);
+		module = *p;
+	}
+	lua_pop(L, 2);
+	return module;
+}
+
 static int lua_shared_index(lua_State *L)
 {
 	const char *name = luaL_checkstring(L, 2);
+	struct shdict_ref *ref;
 	struct lua_lsm_module_shdict *shdict, *shtmp;
 	struct lua_lsm_module *module;
 	int found = 0;
@@ -588,13 +667,13 @@ static int lua_shared_index(lua_State *L)
 			       luaL_typename(L, 2),
 			       lua_tostring(L, 2) ?: "(null)");
 
-	lua_pushlightuserdata(L, MODULE_KEY);
-	lua_gettable(L, LUA_ENVIRONINDEX);	/* env.MODULE_KEY */
-	if (!lua_islightuserdata(L, -1)) {
+	/* Allocation may run a finalizer that explicitly releases the env. */
+	ref = lua_newshdict(L);
+	module = lua_lsm_module_from_env(L, LUA_ENVIRONINDEX);
+	if (!module) {
 		__log_err("NO fenv module\n");
 		return 0;
 	}
-	module = lua_touserdata(L, -1);
 
 	rcu_read_lock();
 	list_for_each_entry_rcu(shdict, &module->shdicts, list) {
@@ -641,8 +720,11 @@ static int lua_shared_index(lua_State *L)
 	}
 
 	/* shared[name] = shdict */
+	refcount_inc(&module->refs);
+	ref->module = module;
+	ref->dict = &shdict->dict;
 	lua_pushvalue(L, 2);
-	*newshdict(L) = &shdict->dict;
+	lua_pushvalue(L, -2);
 	lua_rawset(L, 1);
 
 	lua_settop(L, 2);
@@ -672,22 +754,27 @@ static int lua_module_fenv_newindex(lua_State *L)
 
 static int module_load(lua_State *L, struct lua_lsm_module *module)
 {
-	int err;
+	struct lua_lsm_module **p;
+	int env, err;
 
 	lua_newtable(L);			/* env */
-	lua_pushvalue(L, -1);
-	lua_replace(L, LUA_ENVIRONINDEX);
+	env = lua_gettop(L);
 
-	/* Must be after lua_replace(LUA_ENVIRONINDEX) to ensure correct env */
 	lua_pushlightuserdata(L, MODULE_KEY);
-	lua_pushlightuserdata(L, module);
+	p = (struct lua_lsm_module **)newcptr(L, METH_MODULE);
+	refcount_inc(&module->refs);
+	*p = module;
 	lua_settable(L, -3);			/* env.MODULE_KEY = module */
 	*newtask_nomain(L) = current;
+	lua_pushvalue(L, env);
+	lua_setfenv(L, -2);
 	lua_setfield(L, -2, "current");		/* env.current = current */
 
 	lua_newtable(L);			/* shared table */
 	lua_createtable(L, 0, 2);		/* shared metatable */
 	lua_pushcfunction(L, lua_shared_index);
+	lua_pushvalue(L, env);
+	lua_setfenv(L, -2);
 	lua_setfield(L, -2, "__index");
 	lua_pushcfunction(L, lua_shared_newindex);
 	lua_setfield(L, -2, "__newindex");
@@ -745,6 +832,8 @@ static int lua_modules_index(lua_State *L)
 				 srcu_read_lock_held(&modules_ss)) {
 		if (strcmp(module->name, key) != 0)
 			continue;
+		if (READ_ONCE(module->state) != LMS_STATE_LIVE)
+			continue;
 
 		lvm_mark_dirty(L);
 		err = module_load(L, module);
@@ -781,14 +870,22 @@ static void lua_modules_free(struct task_struct *task, lua_State *L)
 		return;
 	}
 
-	list_for_each_entry_srcu(module, &lsm_modules, list, srcu_read_lock_held(&modules_ss)) {
-		lua_pushstring(L, module->name);
-		lua_rawget(L, -2);
-		if (lua_istable(L, -1)) {
-			atomic_dec(&module->nloaded);
-			__log_info("<%s>: %d-%d freed module <%s>, nloaded = %d\n",
-				   task->comm, task_tgid_nr(task), task_pid_nr(task),
-				   module->name, atomic_read(&module->nloaded));
+	/* Walk existing keys without allocating strings or invoking Lua GC. */
+	lua_pushnil(L);
+	while (lua_next(L, -2)) {
+		if (lua_type(L, -2) == LUA_TSTRING && lua_istable(L, -1)) {
+			const char *name = lua_tostring(L, -2);
+
+			list_for_each_entry_srcu(module, &lsm_modules, list,
+						 srcu_read_lock_held(&modules_ss)) {
+				if (strcmp(module->name, name))
+					continue;
+				atomic_dec(&module->nloaded);
+				__log_info("<%s>: %d-%d freed module <%s>, nloaded = %d\n",
+					   task->comm, task_tgid_nr(task), task_pid_nr(task),
+					   module->name, atomic_read(&module->nloaded));
+				break;
+			}
 		}
 		lua_pop(L, 1);
 	}
@@ -858,6 +955,7 @@ static int lvm_pmain(lua_State *L)
 
 	/* shared dict init */
 	shdict_init(L);
+	createmeta(L, METH_MODULE, "module", module_meth, NULL, 1);
 
 	lua_gc(L, LUA_GCRESTART, 0);
 
@@ -957,6 +1055,32 @@ static void lua_lsm_module_free(struct lua_lsm_module *module)
 	kfree(module);
 }
 
+static void lua_lsm_module_release_work(struct work_struct *work)
+{
+	struct lua_lsm_module *module = container_of(work, struct lua_lsm_module,
+						   release_work);
+	struct lua_lsm_module_shdict *shdict, *tmp;
+
+	/* GC can drop the last reference from a task_free SRCU reader. */
+	synchronize_srcu(&modules_ss);
+	list_for_each_entry_safe(shdict, tmp, &module->shdicts, list) {
+		list_del(&shdict->list);
+		kvcache_dict_free(&shdict->dict);
+		kfree(shdict);
+		atomic_dec(&module->shdict_count);
+	}
+
+	/* Finalizers may have added object properties while unloading. */
+	kvcache_module_nodes_gc(module);
+	lua_lsm_module_free(module);
+}
+
+void lua_lsm_module_put(struct lua_lsm_module *module)
+{
+	if (refcount_dec_and_test(&module->refs))
+		schedule_work(&module->release_work);
+}
+
 int lua_lsm_module_register(const char *code, size_t len)
 {
 	struct lua_lsm_module *module, *m;
@@ -1000,6 +1124,8 @@ int lua_lsm_module_register(const char *code, size_t len)
 		goto err_free_lua;
 
 	module->state = LMS_STATE_COMING;
+	refcount_set(&module->refs, 1);
+	INIT_WORK(&module->release_work, lua_lsm_module_release_work);
 	__BITMAP_ZERO(&module->hookfuncs);
 
 	/* traversal the result table */
@@ -1186,7 +1312,7 @@ static int lvm_remove_module(lua_State *L, struct lua_lsm_module *module)
 			lua_rawset(L, -3);
 
 			/* performs a full garbage-collection cycle. */
-			lua_gc(L, LUA_GCCOLLECT, 0);
+			lvm_gc(L);
 			err = 0;
 		} else {
 			lua_pop(L, 1);
@@ -1287,8 +1413,7 @@ static void softirq_lvm_remove_module(struct work_struct *work)
 int lua_lsm_module_unregister(const char *name)
 {
 	struct lua_lsm_module *module;
-	struct lua_lsm_module_shdict *shdict, *tmp;
-	int count = 0, nloaded, nbusy;
+	int count = 0, nloaded, nbusy = 0;
 	unsigned int cpu;
 	int found = 0;
 	int err;
@@ -1302,7 +1427,7 @@ int lua_lsm_module_unregister(const char *name)
 		}
 	}
 	if (found && module->state == LMS_STATE_LIVE) {
-		module->state = LMS_STATE_GOING;
+		WRITE_ONCE(module->state, LMS_STATE_GOING);
 		static_branch_dec(&lua_lsm_modules_active);
 
 		for (i = 0; lua_lsm_hook_stats[i].name; i++) {
@@ -1319,15 +1444,6 @@ int lua_lsm_module_unregister(const char *name)
 	pr_info("Prepare to unregister module <%s> ...\n", name);
 
 	synchronize_srcu(&modules_ss);
-
-	list_for_each_entry_safe(shdict, tmp, &module->shdicts, list) {
-		list_del(&shdict->list);
-		kvcache_dict_free(&shdict->dict);
-		kfree(shdict);
-		atomic_dec(&module->shdict_count);
-	}
-
-	kvcache_module_nodes_gc(module);
 
 	nloaded = atomic_read(&module->nloaded);
 	/* remove loaded module from every Lua VM */
@@ -1399,10 +1515,11 @@ int lua_lsm_module_unregister(const char *name)
 	if (atomic_sub_return(count, &module->nloaded) == 0) {
 		list_del_rcu(&module->list);
 		synchronize_srcu(&modules_ss);
-		lua_lsm_module_free(module);
+		/* Lua references, including failed loads, can outlive _MODULES. */
+		lua_lsm_module_put(module);
 		err = 0;
 	} else {
-		module->state = LMS_STATE_ZOMBIE;
+		WRITE_ONCE(module->state, LMS_STATE_ZOMBIE);
 		err = -EBUSY;
 	}
 	mutex_unlock(&modules_mutex);
@@ -1460,8 +1577,10 @@ void task_blob_free(struct task_struct *task)
 	/* Pairs with cmpxchg() in lvm_get_task_state(). */
 	lvm = smp_load_acquire(&llt->lvm);
 	if (lvm && READ_ONCE(lvm->L) && lvm->dirty) {
+		lua_gc(lvm->L, LUA_GCSTOP, 0);
 		lua_modules_free(task, lvm->L);
-		lvm_vm_reset(lvm);
+		if (lvm_vm_reset(lvm))
+			lua_state_free(lvm);
 		lvm->dirty = false;
 	}
 
