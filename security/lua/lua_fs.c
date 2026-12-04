@@ -48,23 +48,6 @@ static int fs_xattr(lua_State *L, struct dentry *dentry,
 
 /********************************** dentry **********************************/
 
-static int fs_dentry_dget(lua_State *L)
-{
-	struct dentry *dentry = todentry(L, 1);
-
-	dget(dentry);
-	lua_settop(L, 1);
-	return 1;
-}
-
-static int fs_dentry_dput(lua_State *L)
-{
-	struct dentry *dentry = todentry(L, 1);
-
-	dput(dentry);
-	return 0;
-}
-
 static int fs_dentry_backing_inode(lua_State *L)
 {
 	struct dentry *dentry = todentry(L, 1);
@@ -104,8 +87,6 @@ static int meth_dentry_tostring(lua_State *L)
 }
 
 static const luaL_Reg fs_dentry_meth[] = {
-	{ "dget",		fs_dentry_dget		},
-	{ "dput",		fs_dentry_dput		},
 	{ "backing_inode",	fs_dentry_backing_inode	},
 	{ "xattr",		fs_dentry_xattr		},
 	{ "path",		fs_dentry_path		},
@@ -353,7 +334,6 @@ static const luaL_Reg fs_file_meth[] = {
 	{ "size",		fs_file_size		},
 	{ "fmode",		fs_file_fmode		},
 	{ "path",		fs_file_path		},
-	{ "fput",		meth_file_gc		},
 	{ "__tostring",		meth_file_tostring	},
 	{ NULL, NULL }
 };
