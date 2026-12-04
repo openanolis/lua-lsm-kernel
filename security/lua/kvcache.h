@@ -28,6 +28,18 @@ enum kvcache_dict_state {
 
 struct lua_lsm_module;
 
+/*
+ * Immutable, reference-counted string value.  The payload is copied out of
+ * the Lua state at allocation time, so a node never retains a pointer into
+ * a VM stack. Nodes only exchange string references; the old value is
+ * recycled once the last concurrent reader drops it.
+ */
+struct kvcache_string {
+	atomic_t refcount;
+	size_t len;
+	char data[];
+};
+
 struct kvcache_node {
 	const char *key;
 	struct lua_lsm_module *module;
@@ -39,6 +51,7 @@ struct kvcache_node {
 		int b;
 		lua_Number n;
 		void *p;
+		struct kvcache_string *s;
 	};
 	RB_ENTRY(kvcache_node) node;
 	struct list_head modlist;
@@ -60,6 +73,8 @@ void kvcache_stats_show(struct seq_file *m);
 int kvcache_module_nodes_gc(struct lua_lsm_module *module);
 void kvcache_dict_free(struct kvcache_dict *dict);
 void kvcache_dict_init(struct kvcache_dict *dict);
+int kvcache_dump(struct kvcache_dict *dict, const char *module_name,
+		 const char *dict_name, char *buf, size_t size, size_t *pos);
 
 /******************************** object cache *******************************/
 

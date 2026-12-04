@@ -10,6 +10,8 @@
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/errname.h>
+#include <linux/hex.h>
+#include <linux/overflow.h>
 #include <linux/rwlock.h>
 #include <linux/processor.h>
 #include <linux/lua.h>
@@ -18,6 +20,7 @@
 #include "auxlib.h"
 #include "lsm.h"
 #include "kvcache.h"
+
 
 #ifdef CONFIG_SECURITY_LUA_LSM_STATS
 
@@ -50,6 +53,37 @@ static inline void kvcache_stats_alloc(void) {}
 static inline void kvcache_stats_free(void) {}
 
 #endif
+
+static struct kvcache_string *
+kvcache_string_alloc(const char *value, size_t len)
+{
+	struct kvcache_string *string;
+
+	if (len == SIZE_MAX)
+		return NULL;
+
+	string = kmalloc(struct_size(string, data, len + 1), lua_lsm_gfp());
+	if (!string)
+		return NULL;
+
+	refcount_init(&string->refcount, 1);
+	string->len = len;
+	memcpy(string->data, value, len);
+	string->data[len] = '\0';
+	return string;
+}
+
+static void kvcache_string_hold(struct kvcache_string *string)
+{
+	if (string)
+		refcount_acquire(&string->refcount);
+}
+
+static void kvcache_string_drop(struct kvcache_string *string)
+{
+	if (string && refcount_release(&string->refcount) == 0)
+		kfree(string);
+}
 
 static int kvcache_node_cmp(struct kvcache_node *n1, struct kvcache_node *n2)
 {
@@ -165,6 +199,9 @@ static void kvcache_node_clear(struct kvcache_node *node)
 	case LUA_TNUMBER:
 	case LUA_TLIGHTUSERDATA:
 		break;
+	case LUA_TSTRING:
+		kvcache_string_drop(node->s);
+		break;
 	}
 	node->tt = LUA_TNIL;
 }
@@ -229,7 +266,7 @@ kvcache_module_link(struct kvcache_dict *dict,
 	} else {
 		atomic_inc(&dict->count);
 		if (module) {
-			WARN_ON(module->state != LMS_STATE_LIVE);
+			/* An admitted SRCU reader may finish after LIVE -> GOING. */
 			spin_lock(&module->kvnodes_lock);
 			list_add_tail_rcu(&node->modlist, &module->kvnodes);
 			atomic_inc(&module->kvnodes_count);
@@ -242,11 +279,14 @@ unlock:
 	return prev;
 }
 
-static void
+static bool
 kvcache_module_unlink_unlocked(struct kvcache_dict *dict,
 			       struct lua_lsm_module *module,
 			       struct kvcache_node *node)
 {
+	/* Two deleters may have acquired lookup references to the same node. */
+	if (RB_FIND(kvcache, &dict->root, node) != node)
+		return false;
 	RB_REMOVE(kvcache, &dict->root, node);
 	atomic_dec(&dict->count);
 	if (module) {
@@ -255,22 +295,28 @@ kvcache_module_unlink_unlocked(struct kvcache_dict *dict,
 		atomic_dec(&module->kvnodes_count);
 		spin_unlock(&module->kvnodes_lock);
 	}
+	return true;
 }
 
-static void
+static bool
 kvcache_module_unlink(struct kvcache_dict *dict,
 		      struct lua_lsm_module *module,
 		      struct kvcache_node *node)
 {
 	unsigned long flags;
+	bool removed;
 
 	write_lock_irqsave(&dict->lock, flags);
-	kvcache_module_unlink_unlocked(dict, module, node);
+	removed = kvcache_module_unlink_unlocked(dict, module, node);
 	write_unlock_irqrestore(&dict->lock, flags);
+	return removed;
 }
 
 static int kvcache_node_fill(lua_State *L, int idx, struct kvcache_node *node)
 {
+	size_t len;
+	const char *value;
+
 	node->tt = lua_type(L, idx);
 	switch (node->tt) {
 	case LUA_TBOOLEAN:
@@ -283,6 +329,13 @@ static int kvcache_node_fill(lua_State *L, int idx, struct kvcache_node *node)
 
 	case LUA_TLIGHTUSERDATA:
 		node->p = lua_touserdata(L, idx);
+		break;
+
+	case LUA_TSTRING:
+		value = lua_tolstring(L, idx, &len);
+		node->s = kvcache_string_alloc(value, len);
+		if (!node->s)
+			return -ENOMEM;
 		break;
 
 	default:
@@ -305,12 +358,17 @@ kvcache_node_copy(struct kvcache_node *node, struct kvcache_node *src)
 	case LUA_TLIGHTUSERDATA:
 		node->p = src->p;
 		break;
+	case LUA_TSTRING:
+		node->s = src->s;
+		kvcache_string_hold(node->s);
+		break;
 	}
 }
 
-static int kvcache_node_refill(lua_State *L, int idx, struct kvcache_node *node)
+static int kvcache_node_refill(lua_State *L, int idx,
+			       struct kvcache_node *node)
 {
-	struct kvcache_node ntmp;
+	struct kvcache_node ntmp = { .tt = LUA_TNIL };
 	unsigned long flags;
 	int err;
 
@@ -322,7 +380,7 @@ static int kvcache_node_refill(lua_State *L, int idx, struct kvcache_node *node)
 	kvcache_node_clear(node);
 	kvcache_node_copy(node, &ntmp);
 	write_unlock_irqrestore(&node->lock, flags);
-
+	kvcache_node_clear(&ntmp);
 	return 0;
 }
 
@@ -363,50 +421,48 @@ static int kvcache_set(lua_State *L, struct kvcache_dict *dict,
 
 			err = kvcache_node_refill(L, 3, prev);
 			kvcache_node_drop(prev);
+			if (err)
+				return kvcache_result(L, err);
 		}
 	} else {
 		if (tt == LUA_TNIL) {
-			kvcache_module_unlink(dict, module, node);
-			kvcache_node_drop(node);
-			err = 0;
+			if (kvcache_module_unlink(dict, module, node))
+				kvcache_node_drop(node); /* tree reference */
+			kvcache_node_drop(node);	/* lookup reference */
 		} else {
 			err = kvcache_node_refill(L, 3, node);
+			kvcache_node_drop(node);
+			if (err)
+				return kvcache_result(L, err);
 		}
-		kvcache_node_drop(node);
 	}
-
-	if (err)
-		return kvcache_result(L, err);
 
 ret:
 	lua_pushboolean(L, 1);
 	return 1;
 }
 
-static int kvcache_node_get(lua_State *L, struct kvcache_node *node)
+static int kvcache_value_push(lua_State *L)
 {
-	struct kvcache_node ntmp;
-	unsigned long flags;
+	const struct kvcache_node *value = lua_touserdata(L, 1);
 
-	read_lock_irqsave(&node->lock, flags);
-	kvcache_node_copy(&ntmp, node);
-	read_unlock_irqrestore(&node->lock, flags);
-
-	switch (ntmp.tt) {
+	switch (value->tt) {
 	case LUA_TBOOLEAN:
-		lua_pushboolean(L, ntmp.b);
+		lua_pushboolean(L, value->b);
 		break;
 	case LUA_TNUMBER:
-		lua_pushnumber(L, ntmp.n);
+		lua_pushnumber(L, value->n);
 		break;
 	case LUA_TLIGHTUSERDATA:
-		lua_pushlightuserdata(L, ntmp.p);
+		lua_pushlightuserdata(L, value->p);
+		break;
+	case LUA_TSTRING:
+		lua_pushlstring(L, value->s->data, value->s->len);
 		break;
 	default:
-		WARN_ON(1);
-		return -EINVAL;
+		return luaL_error(L, "invalid dictionary value type");
 	}
-	return 0;
+	return 1;
 }
 
 static int kvcache_get(lua_State *L, struct kvcache_dict *dict,
@@ -414,13 +470,31 @@ static int kvcache_get(lua_State *L, struct kvcache_dict *dict,
 {
 	const char *key = luaL_checkstring(L, 2);
 	struct kvcache_node *node;
+	struct kvcache_node value = { .tt = LUA_TNIL };
+	unsigned long flags;
+	int status;
 
+	/* Closure allocation must precede acquiring any C-owned references. */
+	lua_pushcfunction(L, kvcache_value_push);
+	lua_pushlightuserdata(L, &value);
 	node = kvcache_lookup(dict, module, key);
-	if (node) {
-		kvcache_node_get(L, node);
-		kvcache_node_drop(node);
-	} else {
+	if (!node) {
+		lua_pop(L, 2);
 		lua_pushnil(L);
+		return 1;
+	}
+	read_lock_irqsave(&node->lock, flags);
+	kvcache_node_copy(&value, node);
+	read_unlock_irqrestore(&node->lock, flags);
+	kvcache_node_drop(node);
+
+	/* lua_pushlstring() may longjmp on OOM. Always drop the snapshot first. */
+	status = lua_pcall(L, 1, 1, 0);
+	kvcache_node_clear(&value);
+	if (status) {
+		lua_pop(L, 1);
+		/* lua_error() would turn LUA_ERRMEM into LUA_ERRRUN on rethrow. */
+		return kvcache_result(L, status == LUA_ERRMEM ? -ENOMEM : -EIO);
 	}
 	return 1;
 }
@@ -463,9 +537,15 @@ update:
 		err = -EINVAL;
 		write_lock_irqsave(&node->lock, flags);
 		if (node->tt == LUA_TNUMBER) {
-			node->n += n;
-			n = node->n;
-			err = 0;
+			lua_Number sum;
+
+			if (check_add_overflow(node->n, n, &sum)) {
+				err = -ERANGE;
+			} else {
+				node->n = sum;
+				n = sum;
+				err = 0;
+			}
 		}
 		write_unlock_irqrestore(&node->lock, flags);
 		kvcache_node_drop(node);
@@ -554,6 +634,140 @@ void kvcache_dict_init(struct kvcache_dict *dict)
 	atomic_set(&dict->state, KVCACHE_DICT_INITING);
 	__kvcache_dict_init(dict);
 	atomic_set_release(&dict->state, KVCACHE_DICT_READY);
+}
+
+static int kvcache_dump_bytes(char *buf, size_t size, size_t *pos,
+			      const char *bytes, size_t len)
+{
+	/* The response is length-delimited and needs no NUL terminator. */
+	if (len > size - *pos)
+		return -E2BIG;
+	memcpy(buf + *pos, bytes, len);
+	*pos += len;
+	return 0;
+}
+
+static int kvcache_dump_append(char *buf, size_t size, size_t *pos,
+			       const char *value, size_t len)
+{
+	size_t i;
+
+	for (i = 0; i < len; i++) {
+		unsigned char c = value[i];
+
+		if (c >= 0x20 && c < 0x7f && c != '\\') {
+			if (*pos == size)
+				return -E2BIG;
+			buf[(*pos)++] = c;
+		} else {
+			char escape[] = { '\\', 'x', hex_asc_hi(c), hex_asc_lo(c) };
+			int err;
+
+			err = kvcache_dump_bytes(buf, size, pos, escape, sizeof(escape));
+			if (err)
+				return err;
+		}
+	}
+	return 0;
+}
+
+static int kvcache_dump_value(const struct kvcache_node *value,
+			      char *buf, size_t size, size_t *pos)
+{
+	char number[32];
+	int len, err;
+
+	switch (value->tt) {
+	case LUA_TBOOLEAN:
+		if (value->b)
+			return kvcache_dump_bytes(buf, size, pos, " boolean true\n",
+						  sizeof(" boolean true\n") - 1);
+		return kvcache_dump_bytes(buf, size, pos, " boolean false\n",
+					  sizeof(" boolean false\n") - 1);
+	case LUA_TNUMBER:
+		len = scnprintf(number, sizeof(number), " number %lld\n",
+				(long long)value->n);
+		return kvcache_dump_bytes(buf, size, pos, number, len);
+	case LUA_TSTRING:
+		err = kvcache_dump_bytes(buf, size, pos, " string ",
+					 sizeof(" string ") - 1);
+		if (err)
+			return err;
+		err = kvcache_dump_append(buf, size, pos, value->s->data,
+					  value->s->len);
+		if (err)
+			return err;
+		return kvcache_dump_bytes(buf, size, pos, "\n", 1);
+	case LUA_TLIGHTUSERDATA:
+		return kvcache_dump_bytes(buf, size, pos, " lightuserdata <hidden>\n",
+					  sizeof(" lightuserdata <hidden>\n") - 1);
+	default:
+		return -EINVAL;
+	}
+}
+
+static int kvcache_dump_row(const char *module_name, const char *dict_name,
+			    struct kvcache_node *node, char *buf,
+			    size_t size, size_t *pos)
+{
+	const char * const names[] = { module_name, dict_name, node->key };
+	struct kvcache_node value = { .tt = LUA_TNIL };
+	unsigned long flags;
+	size_t i;
+	int err;
+
+	for (i = 0; i < ARRAY_SIZE(names); i++) {
+		if (i) {
+			err = kvcache_dump_bytes(buf, size, pos, " ", 1);
+			if (err)
+				return err;
+		}
+		err = kvcache_dump_append(buf, size, pos, names[i], strlen(names[i]));
+		if (err)
+			return err;
+	}
+
+	read_lock_irqsave(&node->lock, flags);
+	kvcache_node_copy(&value, node);
+	read_unlock_irqrestore(&node->lock, flags);
+
+	err = kvcache_dump_value(&value, buf, size, pos);
+	kvcache_node_clear(&value);
+	return err;
+}
+
+int kvcache_dump(struct kvcache_dict *dict, const char *module_name,
+		 const char *dict_name, char *buf, size_t size, size_t *pos)
+{
+	struct kvcache_node **nodes, *node;
+	unsigned long flags;
+	size_t i, count = 0;
+	int err = 0;
+
+	if (!kvcache_dict_ready(dict) || !atomic_read(&dict->count))
+		return 0;
+
+	nodes = kmalloc_array(dict->capacity, sizeof(*nodes), GFP_KERNEL);
+	if (!nodes)
+		return -ENOMEM;
+
+	/* Pin the keys under the tree lock, then format without holding it. */
+	read_lock_irqsave(&dict->lock, flags);
+	RB_FOREACH(node, kvcache, &dict->root) {
+		kvcache_node_hold(node);
+		nodes[count++] = node;
+	}
+	read_unlock_irqrestore(&dict->lock, flags);
+
+	for (i = 0; i < count; i++) {
+		err = kvcache_dump_row(module_name, dict_name, nodes[i], buf, size, pos);
+		if (err)
+			break;
+	}
+	for (i = 0; i < count; i++)
+		kvcache_node_drop(nodes[i]);
+	kfree(nodes);
+	return err;
 }
 
 /******************************** object cache *******************************/
