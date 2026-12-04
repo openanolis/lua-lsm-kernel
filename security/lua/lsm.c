@@ -977,15 +977,6 @@ int module_unregister(const char *name)
 
 	synchronize_srcu(&modules_ss);
 
-	list_for_each_entry_safe(shdict, tmp, &module->shdicts, list) {
-		list_del(&shdict->list);
-		kvcache_dict_free(&shdict->dict);
-		kfree(shdict);
-		atomic_dec(&module->shdict_count);
-	}
-
-	kvcache_module_nodes_gc(module);
-
 	nloaded = atomic_read(&module->nloaded);
 	/* remove loaded module from every Lua VM */
 	if (nloaded > 0) {
@@ -1054,6 +1045,19 @@ int module_unregister(const char *name)
 	}
 
 	if (atomic_sub_return(count, &module->nloaded) == 0) {
+		/*
+		 * shdict and kvcache MUST be freed last, as GC objects may
+		 * still call it.
+		 */
+		list_for_each_entry_safe(shdict, tmp, &module->shdicts, list) {
+			list_del(&shdict->list);
+			kvcache_dict_free(&shdict->dict);
+			kfree(shdict);
+			atomic_dec(&module->shdict_count);
+		}
+
+		kvcache_module_nodes_gc(module);
+
 		list_del_rcu(&module->list);
 		synchronize_srcu(&modules_ss);
 		lua_lsm_module_free(module);
