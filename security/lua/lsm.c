@@ -677,7 +677,7 @@ int module_register(const char *code, size_t len)
 	if (!module)
 		goto err_free_lua;
 
-	module->state = LMS_STATE_COMING;
+	WRITE_ONCE(module->state, LMS_STATE_COMING);
 	__BITMAP_ZERO(&module->hookfuncs);
 
 	/* traversal the result table */
@@ -810,7 +810,7 @@ int module_register(const char *code, size_t len)
 				atomic_inc(&lsm_func_stats[i].nhooks);
 		}
 
-		module->state = LMS_STATE_LIVE;
+		WRITE_ONCE(module->state, LMS_STATE_LIVE);
 		list_add_tail_rcu(&module->list, &lsm_modules);
 	}
 	mutex_unlock(&modules_mutex);
@@ -959,8 +959,8 @@ int module_unregister(const char *name)
 			break;
 		}
 	}
-	if (found && module->state == LMS_STATE_LIVE) {
-		module->state = LMS_STATE_GOING;
+	if (found && READ_ONCE(module->state) == LMS_STATE_LIVE) {
+		WRITE_ONCE(module->state, LMS_STATE_GOING);
 
 		for (i = 0; lsm_func_stats[i].name; i++) {
 			if (__BITMAP_ISSET(i, &module->hookfuncs))
@@ -1059,7 +1059,7 @@ int module_unregister(const char *name)
 		lua_lsm_module_free(module);
 		err = 0;
 	} else {
-		module->state = LMS_STATE_ZOMBIE;
+		WRITE_ONCE(module->state, LMS_STATE_ZOMBIE);
 		err = -EBUSY;
 	}
 	mutex_unlock(&modules_mutex);

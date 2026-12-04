@@ -163,7 +163,7 @@ kvcache_module_link(struct kvcache_dict *dict,
 	} else {
 		atomic_inc(&dict->count);
 		if (module) {
-			WARN_ON(module->state != LMS_STATE_LIVE);
+			WARN_ON(READ_ONCE(module->state) != LMS_STATE_LIVE);
 			spin_lock(&module->kvnodes_lock);
 			list_add_tail_rcu(&node->modlist, &module->kvnodes);
 			atomic_inc(&module->kvnodes_count);
