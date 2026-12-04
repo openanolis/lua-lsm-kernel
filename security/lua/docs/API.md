@@ -81,6 +81,7 @@ Lua-LSM preloads these libraries (use `require()`):
 
 Task (`task`):
 - `task:pids()` -> pid, tgid
+- `task:starttime()` -> start time in clock ticks, or nil, error (read-only)
 - `task:comm()` -> comm string
 - `task:cred()` -> cred object
 
