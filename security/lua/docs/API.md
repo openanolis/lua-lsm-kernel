@@ -88,10 +88,20 @@ File (`file`):
 - `file:path()` -> path string or nil, err
 - `file:inode()` -> inode object
 
+Fileattr (`attr`):
+
+- `attr:flags()` -> table or boolean checks of file flags
+- `attr:xflags()` -> table or boolean checks of extended flags
+- `attr:projid()` -> project ID
+
+Passed to `inode_file_setattr(dentry, attr)`; read-only and valid only
+within the callback. `inode_file_getattr(dentry, nil)` checks attribute reads.
+
 Inode (`inode`):
 - `inode:ino()` -> inode number
 - `inode:mode()` -> table or boolean checks
 - `inode:ids()` -> uid, gid
+- `inode:flags()` -> table or boolean checks of current inode flags
 
 Dentry (`dentry`):
 - `dentry:path()` -> path string
