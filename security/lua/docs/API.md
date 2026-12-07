@@ -105,6 +105,11 @@ Inode (`inode`):
 - `inode:flags()` -> table or boolean checks of current inode flags
 
 Dentry (`dentry`):
-- `dentry:path()` -> path string
+- `dentry:path([raw])` -> filesystem-relative path string or nil, err
+
+Path (`path`):
+- `path:path([entry])` -> mount-aware path string as seen by the caller (for `path`, or for `entry` under `path`'s mount), or nil, err for unreachable or unlinked targets
+- `path:vfsmount()` -> vfsmount object
+- `path:dentry()` -> dentry object
 
 For a full list, see the method tables in `lua_kernel.c` and `lua_fs.c`.
