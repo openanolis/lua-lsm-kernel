@@ -9,7 +9,6 @@
 
 #include "debug.h"
 #include <linux/bitops.h>
-#include <linux/slab.h>
 #include <linux/fs.h>
 #include <linux/fs_struct.h>
 #include <linux/mount.h>
@@ -478,12 +477,7 @@ int aux_file_path(lua_State *L, struct file *filp)
 
 	path = file_path(filp, buffer, sizeof(buffer));
 	if (PTR_ERR(path) == -ENAMETOOLONG) {
-		buf = kmalloc(PATH_MAX, lua_lsm_gfp());
-		if (!buf) {
-			lua_pushnil(L);
-			lua_pushstring(L, errname(-ENOMEM));
-			return 2;
-		}
+		buf = lua_newuserdata(L, PATH_MAX);
 		path = file_path(filp, buf, PATH_MAX);
 	}
 	if (IS_ERR(path)) {
@@ -495,7 +489,7 @@ int aux_file_path(lua_State *L, struct file *filp)
 		nres = 1;
 	}
 	if (buf)
-		kfree(buf);
+		lua_remove(L, -nres - 1);
 	return nres;
 }
 
@@ -539,12 +533,7 @@ int aux_path(lua_State *L, const struct path *p)
 
 	path = resolve_process_path(p, buffer, sizeof(buffer));
 	if (PTR_ERR(path) == -ENAMETOOLONG) {
-		buf = kmalloc(PATH_MAX, lua_lsm_gfp());
-		if (!buf) {
-			lua_pushnil(L);
-			lua_pushstring(L, errname(-ENOMEM));
-			return 2;
-		}
+		buf = lua_newuserdata(L, PATH_MAX);
 		path = resolve_process_path(p, buf, PATH_MAX);
 	}
 	if (!path) {
@@ -559,7 +548,8 @@ int aux_path(lua_State *L, const struct path *p)
 		lua_pushstring(L, path);
 		nres = 1;
 	}
-	kfree(buf);
+	if (buf)
+		lua_remove(L, -nres - 1);
 	return nres;
 }
 
@@ -575,12 +565,7 @@ int aux_dentry_path(lua_State *L, struct dentry *dentry, int rawpath)
 	else
 		path = dentry_path(dentry, buffer, sizeof(buffer));
 	if (PTR_ERR(path) == -ENAMETOOLONG) {
-		buf = kmalloc(PATH_MAX, lua_lsm_gfp());
-		if (!buf) {
-			lua_pushnil(L);
-			lua_pushstring(L, errname(-ENOMEM));
-			return 2;
-		}
+		buf = lua_newuserdata(L, PATH_MAX);
 		if (rawpath)
 			path = dentry_path_raw(dentry, buf, PATH_MAX);
 		else
@@ -595,7 +580,7 @@ int aux_dentry_path(lua_State *L, struct dentry *dentry, int rawpath)
 		nres = 1;
 	}
 	if (buf)
-		kfree(buf);
+		lua_remove(L, -nres - 1);
 	return nres;
 }
 
