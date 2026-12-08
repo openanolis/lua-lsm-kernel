@@ -66,6 +66,9 @@ fromcflags(const struct cflag_opt *opts, unsigned int flag, const char *d);
 void table_fromopts(lua_State *L, const struct cflag_opt *opts,
 		    unsigned int bitfield, unsigned int mask);
 
+int option_bitflags(lua_State *L, const struct cflag_opt *opts,
+		    unsigned int flags);
+
 void **newcptr(lua_State *L, const char *metatable);
 void createmeta(lua_State *L, const char *tname,
 		const luaL_Reg *meth, const luaL_Reg *base, int pop);

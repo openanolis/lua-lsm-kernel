@@ -309,6 +309,49 @@ void table_fromopts(lua_State *L, const struct cflag_opt *opts,
 	}
 }
 
+/*
+ * -- Return a table with all flags as table key.
+ * { flag1 = ture, flag2 = true } = kobj:method()
+ *
+ * -- Return true if the flag is set.
+ * bool = kobj:method('flag')
+ *
+ * -- Return true if any flag in the argument list is set,
+ * -- The following two are equivalent.
+ * bool = kobj:method('flag1', 'flag2', ...)
+ * bool = kobj:method(false, 'flag1', 'flag2', ...)
+ *
+ * -- Return true only if all flags in the argument list are set.
+ * bool = kobj:method(true, 'flag1', 'flag2', ...)
+ */
+int option_bitflags(lua_State *L, const struct cflag_opt *opts,
+		    unsigned int flags)
+{
+	int top = lua_gettop(L);
+
+	if (top == 1) {
+		table_fromopts(L, opts, 0, flags);
+		return 1;
+	}
+
+	if (top >= 2) {
+		unsigned int cflags, res;
+		bool conjunction = false;
+		int start = 2;
+
+		if (lua_isboolean(L, 2)) {
+			conjunction = lua_toboolean(L, 2);
+			start++;
+		}
+		cflags = tocflags(L, start, top, opts, 0);
+		res = flags & cflags;
+		lua_pushboolean(L, conjunction ? res == cflags : (int)res);
+		return 1;
+	}
+
+	return 0;
+}
+
 void **newcptr(lua_State *L, const char *metatable)
 {
 	void **p = (void **)lua_newuserdata(L, sizeof(void *));
