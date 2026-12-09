@@ -557,6 +557,16 @@ static int lvm_pmain(lua_State *L)
 	lua_pushcfunction(L, ll_require);
 	lua_setglobal(L, "require");
 
+	/*
+	 * Always keep the following four immutable fields on the stack,
+	 * to avoid rebuilding this argument on repeated LSM calls.
+	 *
+	 * stack: [traceback, thread, env, _MODULES]
+	 */
+	lua_pushcfunction(L, lua_traceback);
+	lua_pushthread(L);
+	lua_getfenv(L, -1);			/* save thread.fenv */
+
 	/* build _MODULES table with metatable */
 	lua_newtable(L);			/* _MODULES table */
 	lua_createtable(L, 0, 1);		/* metatable */
@@ -564,11 +574,11 @@ static int lvm_pmain(lua_State *L)
 	lua_setfield(L, -2, "__index");		/* metatable.__index = func */
 	/* setmetatable(_MODULES, metatable) */
 	lua_setmetatable(L, -2);
+	lua_pushvalue(L, -1);
 	lua_setfield(L, LUA_REGISTRYINDEX, "_MODULES");
 
-	/* return true */
-	lua_pushboolean(L, 1);
-	return 1;
+	/* return four immutable fields */
+	return 4;
 }
 
 static int lua_state_alloc(struct lvm_state *lvm)
@@ -585,24 +595,14 @@ static int lua_state_alloc(struct lvm_state *lvm)
 	lua_gc(L, LUA_GCSTOP, 0);
 
 	lua_pushcfunction(L, lvm_pmain);
-	status = lua_pcall(L, 0, 1, 0);
+	status = lua_pcall(L, 0, 4, 0);
 	if (status != 0) {
 		__log_err("pcall: status = %d, top = %d, %s\n",
 			  status, lua_gettop(L), lua_tostring(L, -1));
-		status = -ENOEXEC;
-	} else if (!lua_toboolean(L, -1) && lua_gettop(L) != 1) {
-		__log_err("lvm_pmain: top = %d, stack[top] = [%s]\n",
-			  lua_gettop(L), luaL_typename(L, -1));
-		status = -EFAULT;
-	} else {
-		lua_pop(L, 1);		/* pop boolean result */
-		status = 0;
-	}
 
-	if (status != 0) {
 		lua_close(L);
 		lvm->L = NULL;
-		return status;
+		return -EFAULT;
 	}
 
 	lvm_stats_vmalloc();
