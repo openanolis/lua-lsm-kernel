@@ -1564,9 +1564,8 @@ LUA_LSM_VOID_DEFINE1(file_free_security, struct file *, file)
 LUA_LSM_PREPARE_DEFINE2(backing_file_alloc, struct file *, backing_file,
 	 const struct file *, user_file)
 {
-	if (!lua_lsm_backingfile(backing_file))
-		return -EINVAL;
-
+	struct lua_lsm_object *llo = lua_lsm_backingfile(backing_file);
+	kvcache_dict_init(&llo->dict);
 	return 0;
 }
 
@@ -1577,8 +1576,8 @@ LUA_LSM_PREPARE_DEFINE2(backing_file_alloc, struct file *, backing_file,
 LUA_LSM_INT_DEFINE2(backing_file_alloc, struct file *, backing_file,
 	 const struct file *, user_file)
 {
-    *newrawbackingfile(L) = backing_file;
-    *(const struct file **)newfile(L) = user_file;
+	*newrawbackingfile(L) = backing_file;
+	*(const struct file **)newfile(L) = user_file;
 }
 
 /**
@@ -1587,10 +1586,6 @@ LUA_LSM_INT_DEFINE2(backing_file_alloc, struct file *, backing_file,
 LUA_LSM_POSTPONE_DEFINE1(backing_file_free, struct file *, backing_file)
 {
 	struct lua_lsm_object *llo = lua_lsm_backingfile(backing_file);
-
-	if (!llo)
-		return;
-
 	kvcache_dict_free(&llo->dict);
 }
 
@@ -1600,7 +1595,7 @@ LUA_LSM_POSTPONE_DEFINE1(backing_file_free, struct file *, backing_file)
  */
 LUA_LSM_VOID_DEFINE1(backing_file_free, struct file *, backing_file)
 {
-    *newrawbackingfile(L) = backing_file;
+	*newrawbackingfile(L) = backing_file;
 }
 
 /**
@@ -1657,7 +1652,7 @@ LUA_LSM_INT_DEFINE3(mmap_backing_file, struct vm_area_struct *, vma,
 	 struct file *, backing_file, struct file *, user_file)
 {
 	lua_pushnil(L);	/* TODO: vma */
-    *newbackingfile(L) = backing_file;
+	*newbackingfile(L) = backing_file;
 	*newfile(L) = user_file;
 }
 
