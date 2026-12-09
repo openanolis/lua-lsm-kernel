@@ -100,11 +100,6 @@ static int kernel_cred_cap_ambient(lua_State *L)
 	return 1;
 }
 
-/*
- * table = cred:securebits()
- * bool = cred:securebits('keep_caps')
- * bool = cred:securebits(true, 'keep_caps', 'noroot')
- */
 static int kernel_cred_securebits(lua_State *L)
 {
 	static const struct cflag_opt opts[] = {
@@ -117,22 +112,7 @@ static int kernel_cred_securebits(lua_State *L)
 		{ NULL, 0 }
 	};
 	struct cred *cred = tocred(L, 1);
-	int top = lua_gettop(L);
-
-	if (top >= 2) {
-		int start = (top == 2) ? 2 : 3;
-		int and = lua_isboolean(L, 2) && lua_toboolean(L, 2);
-		unsigned int flags = tocflags(L, start, top, opts, 0);
-		unsigned int res = cred->securebits & flags;
-
-		lua_pushboolean(L, and ? res == flags : (int)res);
-		return 1;
-	}
-	if (top == 1) {
-		table_fromopts(L, opts, 0, (unsigned int)cred->securebits);
-		return 1;
-	}
-	return 0;
+	return option_bitflags(L, opts, cred->securebits);
 }
 
 static int kernel_cred_userns(lua_State *L)

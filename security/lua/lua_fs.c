@@ -163,11 +163,6 @@ static int fs_inode_filetype(lua_State *L)
 	return 0;
 }
 
-/*
- * permissions_table = inode:mode()
- * bool = inode:mode('suid')
- * bool = inode:mode(true, 'suid', 'xgrp', 'xoth')
- */
 static int fs_inode_mode(lua_State *L)
 {
 	static const struct cflag_opt opts[] = {
@@ -186,21 +181,7 @@ static int fs_inode_mode(lua_State *L)
 		{ NULL,	0 }
 	};
 	struct inode *inode = toinode(L, 1);
-	int top = lua_gettop(L);
-
-	if (top >= 2) {
-		int start = (top == 2) ? 2 : 3;
-		int and = lua_isboolean(L, 2) && lua_toboolean(L, 2);
-		unsigned int flags = tocflags(L, start, top, opts, 0);
-		unsigned int res = inode->i_mode & flags;
-
-		lua_pushboolean(L, and ? res == flags : (int)res);
-		return 1;
-	} else if (top == 1) {
-		table_fromopts(L, opts, 0, (unsigned int)inode->i_mode);
-		return 1;
-	}
-	return 0;
+	return option_bitflags(L, opts, inode->i_mode);
 }
 
 /* Query current inode flags without filesystem I/O. */
@@ -215,23 +196,7 @@ static int fs_inode_flags(lua_State *L)
 		{ NULL,	0 }
 	};
 	struct inode *inode = toinode(L, 1);
-	unsigned int value = READ_ONCE(inode->i_flags);
-	int top = lua_gettop(L);
-
-	if (top >= 2) {
-		int start = (top == 2) ? 2 : 3;
-		int and = lua_isboolean(L, 2) && lua_toboolean(L, 2);
-		unsigned int flags = tocflags(L, start, top, opts, 0);
-		unsigned int res = value & flags;
-
-		lua_pushboolean(L, and ? res == flags : (int)res);
-		return 1;
-	}
-	if (top == 1) {
-		table_fromopts(L, opts, 0, value);
-		return 1;
-	}
-	return 0;
+	return option_bitflags(L, opts, inode->i_flags);
 }
 
 static int fs_inode_ids(lua_State *L)
@@ -297,11 +262,6 @@ static int fs_file_size(lua_State *L)
 	return 1;
 }
 
-/*
- * table = file:fmode()
- * bool = file:fmode('read')
- * bool = file:fmode(true, 'read', 'exec')
- */
 static int fs_file_fmode(lua_State *L)
 {
 	static const struct cflag_opt opts[] = {
@@ -313,21 +273,7 @@ static int fs_file_fmode(lua_State *L)
 		{ NULL, 0 }
 	};
 	struct file *file = tofile(L, 1);
-	int top = lua_gettop(L);
-
-	if (top >= 2) {
-		int start = (top == 2) ? 2 : 3;
-		int and = lua_isboolean(L, 2) && lua_toboolean(L, 2);
-		fmode_t flags = tocflags(L, start, top, opts, 0);
-		fmode_t res = file->f_mode & flags;
-
-		lua_pushboolean(L, and ? res == flags : (int)res);
-		return 1;
-	} else if (top == 1) {
-		table_fromopts(L, opts, 0, (unsigned int)file->f_mode);
-		return 1;
-	}
-	return 0;
+	return option_bitflags(L, opts, file->f_mode);
 }
 
 static int fs_file_path(lua_State *L)
@@ -390,22 +336,7 @@ static int fs_fileattr_flags(lua_State *L)
 		{ NULL,	0 }
 	};
 	const struct file_kattr *fa = tofileattr(L, 1);
-	int top = lua_gettop(L);
-
-	if (top >= 2) {
-		int start = (top == 2) ? 2 : 3;
-		int and = lua_isboolean(L, 2) && lua_toboolean(L, 2);
-		unsigned int flags = tocflags(L, start, top, opts, 0);
-		unsigned int res = fa->flags & flags;
-
-		lua_pushboolean(L, and ? res == flags : (int)res);
-		return 1;
-	}
-	if (top == 1) {
-		table_fromopts(L, opts, 0, fa->flags);
-		return 1;
-	}
-	return 0;
+	return option_bitflags(L, opts, fa->flags);
 }
 
 static int fs_fileattr_xflags(lua_State *L)
@@ -418,22 +349,7 @@ static int fs_fileattr_xflags(lua_State *L)
 		{ NULL,	0 }
 	};
 	const struct file_kattr *fa = tofileattr(L, 1);
-	int top = lua_gettop(L);
-
-	if (top >= 2) {
-		int start = (top == 2) ? 2 : 3;
-		int and = lua_isboolean(L, 2) && lua_toboolean(L, 2);
-		unsigned int flags = tocflags(L, start, top, opts, 0);
-		unsigned int res = fa->fsx_xflags & flags;
-
-		lua_pushboolean(L, and ? res == flags : (int)res);
-		return 1;
-	}
-	if (top == 1) {
-		table_fromopts(L, opts, 0, fa->fsx_xflags);
-		return 1;
-	}
-	return 0;
+	return option_bitflags(L, opts, fa->fsx_xflags);
 }
 
 static int fs_fileattr_projid(lua_State *L)
