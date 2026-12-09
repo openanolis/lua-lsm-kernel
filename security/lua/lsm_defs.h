@@ -131,10 +131,6 @@
 		L = lvm_get();								\
 		if (!L)									\
 			return -ENOMEM;							\
-		lua_pushcfunction(L, lua_traceback);					\
-		lua_pushthread(L);							\
-		lua_getfenv(L, -1);			/* save thread.fenv */		\
-		lua_getfield(L, LUA_REGISTRYINDEX, "_MODULES");				\
 		/* stack: [traceback, thread, env, _MODULES] */				\
 		idx = srcu_read_lock(&modules_ss);					\
 		list_for_each_entry_srcu(module, &lsm_modules, list,			\
@@ -143,9 +139,9 @@
 				continue;						\
 			if (READ_ONCE(module->state) != LMS_STATE_LIVE)			\
 				continue;						\
+			WARN_ON(lua_gettop(L) != 4);					\
 			lua_getfield(L, -1, module->name);				\
 			lua_getfield(L, -1, #NAME);					\
-			WARN_ON(lua_gettop(L) != 6);					\
 			/* stack: [traceback, thread, env, _MODULES, _M, lfunc] */	\
 			if (lua_isfunction(L, -1)) {					\
 				int top = lua_gettop(L);				\
@@ -164,7 +160,6 @@
 		srcu_read_unlock(&modules_ss, idx);					\
 		lua_pushnil(L);								\
 		lua_setfield(L, LUA_REGISTRYINDEX, CURR_ENV);				\
-		lua_pop(L, 4);								\
 		lvm_put(L);								\
 		return ret;								\
 	}										\
