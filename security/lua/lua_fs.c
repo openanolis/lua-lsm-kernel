@@ -325,7 +325,7 @@ static const luaL_Reg fs_file_gc_meth[] = {
 
 /******************************** fileattr ********************************/
 
-static int fs_fileattr_flags(lua_State *L)
+static int fs_filekattr_flags(lua_State *L)
 {
 	static const struct cflag_opt opts[] = {
 		{ "append",	FS_APPEND_FL	},
@@ -335,11 +335,11 @@ static int fs_fileattr_flags(lua_State *L)
 		{ "dirsync",	FS_DIRSYNC_FL	},
 		{ NULL,	0 }
 	};
-	const struct file_kattr *fa = tofileattr(L, 1);
+	const struct file_kattr *fa = tofilekattr(L, 1);
 	return option_bitflags(L, opts, fa->flags);
 }
 
-static int fs_fileattr_xflags(lua_State *L)
+static int fs_filekattr_xflags(lua_State *L)
 {
 	static const struct cflag_opt opts[] = {
 		{ "append",	FS_XFLAG_APPEND		},
@@ -348,20 +348,21 @@ static int fs_fileattr_xflags(lua_State *L)
 		{ "noatime",	FS_XFLAG_NOATIME	},
 		{ NULL,	0 }
 	};
-	const struct file_kattr *fa = tofileattr(L, 1);
+	const struct file_kattr *fa = tofilekattr(L, 1);
 	return option_bitflags(L, opts, fa->fsx_xflags);
 }
 
-static int fs_fileattr_projid(lua_State *L)
+static int fs_filekattr_projid(lua_State *L)
 {
-	lua_pushinteger(L, tofileattr(L, 1)->fsx_projid);
+	const struct file_kattr *fa = tofilekattr(L, 1);
+	lua_pushinteger(L, fa->fsx_projid);
 	return 1;
 }
 
-static const luaL_Reg fs_fileattr_meth[] = {
-	{ "flags",	fs_fileattr_flags	},
-	{ "xflags",	fs_fileattr_xflags	},
-	{ "projid",	fs_fileattr_projid	},
+static const luaL_Reg fs_filekattr_meth[] = {
+	{ "flags",	fs_filekattr_flags	},
+	{ "xflags",	fs_filekattr_xflags	},
+	{ "projid",	fs_filekattr_projid	},
 	{ NULL, NULL }
 };
 
@@ -580,7 +581,7 @@ LUALIB_API int luaopen_fs(lua_State *L)
 	create_dentry_meta(L, fs_dentry_meth, NULL);
 	create_inode_meta(L, fs_inode_meth, NULL);
 	create_file_meta(L, fs_file_meth, fs_file_gc_meth);
-	create_fileattr_meta(L, fs_fileattr_meth, NULL);
+	create_filekattr_meta(L, fs_filekattr_meth, NULL);
 	create_binprm_meta(L, fs_binprm_meth, NULL);
 	create_path_meta(L, fs_path_meth, NULL);
 	create_superblock_meta(L, fs_superblock_meth, NULL);

@@ -1227,7 +1227,7 @@ LUA_LSM_INT_DEFINE2(inode_file_setattr, struct dentry *, dentry,
 		struct file_kattr *, fa)
 {
 	*newdentry(L) = dentry;
-	*newfileattr(L) = fa;
+	*newfilekattr(L) = fa;
 }
 
 /**
