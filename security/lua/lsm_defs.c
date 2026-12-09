@@ -18,6 +18,7 @@
 #include <linux/security.h>
 #include <linux/xattr.h>
 #include <linux/cred.h>
+#include <linux/mman.h>
 #include <linux/mnt_idmapping.h>
 #include <linux/prctl.h>
 #include <linux/syscalls.h>     /* for __MAP */
@@ -1631,6 +1632,17 @@ LUA_LSM_INT_DEFINE1(mmap_addr, unsigned long, addr)
 	lua_pushnumber(L, (lua_Number)addr);
 }
 
+static const struct cflag_opt prot_opts[] = {
+	{ "read",	PROT_READ	},
+	{ "write",	PROT_WRITE	},
+	{ "exec",	PROT_EXEC	},
+	{ "sem",	PROT_SEM	},
+	{ "none",	PROT_NONE	},
+	{ "growsdown",	PROT_GROWSDOWN	},
+	{ "growsup",	PROT_GROWSUP	},
+	{ NULL, 0 }
+};
+
 /**
  * mmap_file
  * Default: 0
@@ -1639,8 +1651,8 @@ LUA_LSM_INT_DEFINE4(mmap_file, struct file *, file, unsigned long, reqprot,
 		unsigned long, prot, unsigned long, flags)
 {
 	file ? *newfile(L) = file : lua_pushnil(L);
-	lua_pushnumber(L, (lua_Number)reqprot);
-	lua_pushnumber(L, (lua_Number)prot);
+	table_fromopts(L, prot_opts, 0/*TODO*/, reqprot);
+	table_fromopts(L, prot_opts, 0/*TODO*/, prot);
 	lua_pushnumber(L, (lua_Number)flags);
 }
 
@@ -1651,21 +1663,21 @@ LUA_LSM_INT_DEFINE4(mmap_file, struct file *, file, unsigned long, reqprot,
 LUA_LSM_INT_DEFINE3(mmap_backing_file, struct vm_area_struct *, vma,
 	 struct file *, backing_file, struct file *, user_file)
 {
-	lua_pushnil(L);	/* TODO: vma */
+	*newvma(L) = vma;
 	*newbackingfile(L) = backing_file;
 	*newfile(L) = user_file;
 }
 
 /**
- * TODO: file_mprotect
+ * file_mprotect
  * Default: 0
  */
 LUA_LSM_INT_DEFINE3(file_mprotect, struct vm_area_struct *, vma,
 		unsigned long, reqprot, unsigned long, prot)
 {
-	lua_pushnil(L);	/* TODO: vma */
-	lua_pushnumber(L, (lua_Number)reqprot);
-	lua_pushnumber(L, (lua_Number)prot);
+	*newvma(L) = vma;
+	table_fromopts(L, prot_opts, 0/*TODO*/, reqprot);
+	table_fromopts(L, prot_opts, 0/*TODO*/, prot);
 }
 
 /**
