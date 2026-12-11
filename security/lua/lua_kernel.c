@@ -115,7 +115,7 @@ static int kernel_cred_securebits(lua_State *L)
 	return option_bitflags(L, opts, cred->securebits);
 }
 
-static int kernel_cred_userns(lua_State *L)
+static int kernel_cred_user_ns(lua_State *L)
 {
 	const struct cred *cred = tocred(L, 1);
 
@@ -137,7 +137,7 @@ static const luaL_Reg cred_meth[] = {
 	{ "cap_bset",		kernel_cred_cap_bset	},
 	{ "cap_ambient",	kernel_cred_cap_ambient	},
 	{ "securebits",		kernel_cred_securebits	},
-	{ "userns",		kernel_cred_userns	},
+	{ "user_ns",		kernel_cred_user_ns	},
 	{ "capable",		kernel_cred_capable	},
 	{ NULL, NULL }
 };
@@ -285,7 +285,7 @@ static int kernel_task_cred(lua_State *L)
 	return 1;
 }
 
-static int kernel_task_userns(lua_State *L)
+static int kernel_task_user_ns(lua_State *L)
 {
 	struct task_struct *task = totask(L, 1);
 	const struct cred *cred = get_task_cred(task);
@@ -494,7 +494,7 @@ static const luaL_Reg task_meth[] = {
 	{ "pids",			kernel_task_pids		},
 	{ "starttime",			kernel_task_starttime		},
 	{ "cred",			kernel_task_cred		},
-	{ "userns",			kernel_task_userns		},
+	{ "user_ns",			kernel_task_user_ns		},
 	{ "comm",			kernel_task_comm		},
 	{ "nr_threads",			kernel_task_nr_threads		},
 	{ "group_leader",		kernel_task_group_leader	},
