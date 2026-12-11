@@ -70,7 +70,14 @@ static ssize_t module_write(const char __user *buf, size_t len,
 
 	__log_info("buffer = [%d] %s\n", (int)len, buffer);
 	if (load) {
-		err = module_register(buffer, len);
+		/*
+		 * Replace the trailing NUL with a newline to avoid a
+		 * LUA_ERRSYNTAX error when the original text lacks one.
+		 * NOTE: this is a workaround, not a proper fix.
+		 */
+		buffer[len] = '\n';
+
+		err = module_register(buffer, len + 1);
 	} else {
 		/* remove the tailing '\n' */
 		p = &buffer[len - 1];
