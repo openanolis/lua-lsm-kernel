@@ -681,6 +681,7 @@ int module_register(const char *code, size_t len)
 	__BITMAP_ZERO(&module->hookfuncs);
 
 	/* traversal the result table */
+	err = -EINVAL;
 	lua_pushnil(L);
 	while (lua_next(L, -2) != 0) {
 		static const struct {
@@ -721,6 +722,10 @@ int module_register(const char *code, size_t len)
 			case LUA_TSTRING:
 				s = lua_tostring(L, -1);
 				*(const char **)p = kstrdup(s, GFP_KERNEL);
+				if (!*(const char **)p) {
+					err = -ENOMEM;
+					goto err_free_module;
+				}
 				break;
 			case LUA_TNUMBER:
 				*(int *)p = (int)lua_tointeger(L, -1);
@@ -759,7 +764,6 @@ int module_register(const char *code, size_t len)
 		lua_pop(L, 1);
 	}
 
-	err = -ENOMEM;
 	if (!module->name)
 		goto err_free_module;
 
@@ -797,6 +801,7 @@ int module_register(const char *code, size_t len)
 	spin_lock_init(&module->kvnodes_lock);
 	atomic_set(&module->kvnodes_count, 0);
 
+	err = -EEXIST;
 	mutex_lock(&modules_mutex);
 	list_for_each_entry(m, &lsm_modules, list) {
 		if (strcmp(module->name, m->name) == 0) {
@@ -815,7 +820,6 @@ int module_register(const char *code, size_t len)
 	}
 	mutex_unlock(&modules_mutex);
 
-	err = -EEXIST;
 	if (found) {
 		__log_err("module <%s> registered already\n", module->name);
 		goto err_free_module;
