@@ -122,7 +122,7 @@
 	static inline int __lua_lsm_ ## NAME(DECL_ARGS_ ## x				\
 					__MAP(x, __SC_DECL, __VA_ARGS__))		\
 	{										\
-		struct lua_lsm_module *module;						\
+		struct lua_lsm_applet *applet;						\
 		lua_State *L;								\
 		int idx;								\
 		int ret = LSM_RET_DEFAULT(NAME);					\
@@ -131,18 +131,18 @@
 		L = lvm_get();								\
 		if (!L)									\
 			return -ENOMEM;							\
-		/* stack: [traceback, thread, env, _MODULES] */				\
-		idx = srcu_read_lock(&modules_ss);					\
-		list_for_each_entry_srcu(module, &lsm_modules, list,			\
-					 srcu_read_lock_held(&modules_ss)) {		\
-			if (!__BITMAP_ISSET(__LL_NR_ ## NAME, &module->hookfuncs))	\
+		/* stack: [traceback, thread, env, _APPLETS] */				\
+		idx = srcu_read_lock(&applets_ss);					\
+		list_for_each_entry_srcu(applet, &lsm_applets, list,			\
+					 srcu_read_lock_held(&applets_ss)) {		\
+			if (!__BITMAP_ISSET(__LL_NR_ ## NAME, &applet->hookfuncs))	\
 				continue;						\
-			if (READ_ONCE(module->state) != LMS_STATE_LIVE)			\
+			if (READ_ONCE(applet->state) != LAS_STATE_LIVE)			\
 				continue;						\
 			WARN_ON(lua_gettop(L) != 4);					\
-			lua_getfield(L, -1, module->name);				\
+			lua_getfield(L, -1, applet->name);				\
 			lua_getfield(L, -1, #NAME);					\
-			/* stack: [traceback, thread, env, _MODULES, _M, lfunc] */	\
+			/* stack: [traceback, thread, env, _APPLETS, _M, lfunc] */	\
 			if (lua_isfunction(L, -1)) {					\
 				int top = lua_gettop(L);				\
 				lua_getfenv(L, -1);					\
@@ -157,7 +157,7 @@
 			lua_pop(L, 1);			/* pop _M */			\
 			RET_CHECK_ ## rettype(NAME, ret);				\
 		}									\
-		srcu_read_unlock(&modules_ss, idx);					\
+		srcu_read_unlock(&applets_ss, idx);					\
 		lua_pushnil(L);								\
 		lua_setfield(L, LUA_REGISTRYINDEX, CURR_ENV);				\
 		lvm_put(L);								\

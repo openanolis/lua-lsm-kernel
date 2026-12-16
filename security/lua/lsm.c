@@ -47,9 +47,9 @@ static int lua_state_alloc(struct lvm_state *lvm);
 
 /********************************* lsm hook *********************************/
 
-struct list_head lsm_modules = LIST_HEAD_INIT(lsm_modules);
-static DEFINE_MUTEX(modules_mutex);
-DEFINE_SRCU(modules_ss);
+struct list_head lsm_applets = LIST_HEAD_INIT(lsm_applets);
+static DEFINE_MUTEX(applets_mutex);
+DEFINE_SRCU(applets_ss);
 
 struct lsm_func_stat lsm_func_stats[] = {
 	#define LSM_HOOK(RET, DEFAULT, NAME, ...)			\
@@ -75,7 +75,7 @@ struct lsm_func_stat lsm_func_stats[] = {
 
 /********************************** stats **********************************/
 
-/* Used by module unregister */
+/* Used by applet unregister */
 static atomic_t vm_nusage = ATOMIC_INIT(0);
 
 #ifdef CONFIG_SECURITY_LUA_LSM_STATS
@@ -269,24 +269,24 @@ void lvm_put(lua_State *L)
 static int shared_dict_index(lua_State *L)
 {
 	const char *name = luaL_checkstring(L, 2);
-	struct module_shdict *shdict, *tmp;
-	struct lua_lsm_module *module;
+	struct applet_shdict *shdict, *tmp;
+	struct lua_lsm_applet *applet;
 	int found = 0;
 
 	__log_info_ratelimited("READ shared table, [%s] %s\n",
 			       luaL_typename(L, 2),
 			       lua_tostring(L, 2) ?: "(null)");
 
-	lua_pushlightuserdata(L, MODULE_KEY);
-	lua_gettable(L, LUA_ENVIRONINDEX);	/* env.MODULE_KEY */
+	lua_pushlightuserdata(L, APPLET_KEY);
+	lua_gettable(L, LUA_ENVIRONINDEX);	/* env.APPLET_KEY */
 	if (!lua_islightuserdata(L, -1)) {
-		__log_err("NO fenv module\n");
+		__log_err("NO fenv applet\n");
 		return 0;
 	}
-	module = lua_touserdata(L, -1);
+	applet = lua_touserdata(L, -1);
 
 	rcu_read_lock();
-	list_for_each_entry_rcu(shdict, &module->shdicts, list) {
+	list_for_each_entry_rcu(shdict, &applet->shdicts, list) {
 		if (strcmp(shdict->name, name) == 0) {
 			found = 1;
 			break;
@@ -308,18 +308,18 @@ static int shared_dict_index(lua_State *L)
 		memcpy(shdict->name, name, l);
 		shdict->name[l] = '\0';
 
-		spin_lock_irqsave(&module->shdict_lock, flags);
-		list_for_each_entry(tmp, &module->shdicts, list) {
+		spin_lock_irqsave(&applet->shdict_lock, flags);
+		list_for_each_entry(tmp, &applet->shdicts, list) {
 			if (strcmp(tmp->name, name) == 0) {
 				found = 1;
 				break;
 			}
 		}
 		if (!found) {
-			atomic_inc(&module->shdict_count);
-			list_add_tail_rcu(&shdict->list, &module->shdicts);
+			atomic_inc(&applet->shdict_count);
+			list_add_tail_rcu(&shdict->list, &applet->shdicts);
 		}
-		spin_unlock_irqrestore(&module->shdict_lock, flags);
+		spin_unlock_irqrestore(&applet->shdict_lock, flags);
 
 		if (found) {
 			kvcache_dict_free(&shdict->dict);
@@ -347,7 +347,7 @@ static int shared_dict_newindex(lua_State *L)
 	return 0;
 }
 
-static int module_env_newindex(lua_State *L)
+static int applet_env_newindex(lua_State *L)
 {
 	/* args: t, k, v */
 	__log_warn("Warning: set global variable, [%s] %s - [%s] %s\n",
@@ -359,7 +359,7 @@ static int module_env_newindex(lua_State *L)
 	return 0;
 }
 
-static int module_load(lua_State *L, struct lua_lsm_module *module)
+static int applet_load(lua_State *L, struct lua_lsm_applet *applet)
 {
 	int err;
 
@@ -368,9 +368,9 @@ static int module_load(lua_State *L, struct lua_lsm_module *module)
 	lua_replace(L, LUA_ENVIRONINDEX);
 
 	/* Must be after lua_replace(LUA_ENVIRONINDEX) to ensure correct env */
-	lua_pushlightuserdata(L, MODULE_KEY);
-	lua_pushlightuserdata(L, module);
-	lua_settable(L, -3);			/* env.MODULE_KEY = module */
+	lua_pushlightuserdata(L, APPLET_KEY);
+	lua_pushlightuserdata(L, applet);
+	lua_settable(L, -3);			/* env.APPLET_KEY = applet */
 	*newtask_nomain(L) = current;
 	lua_setfield(L, -2, "current");		/* env.current = current */
 
@@ -387,13 +387,13 @@ static int module_load(lua_State *L, struct lua_lsm_module *module)
 	lua_createtable(L, 0, 2);		/* metatable */
 	lua_pushvalue(L, LUA_GLOBALSINDEX);
 	lua_setfield(L, -2, "__index");		/* metatable.__index = _G */
-	lua_pushcfunction(L, module_env_newindex);
+	lua_pushcfunction(L, applet_env_newindex);
 	lua_setfield(L, -2, "__newindex");	/* metatable.__newindex = func */
 	lua_setmetatable(L, -2);		/* setmetatable(env, metatable) */
 
 	lua_pushcfunction(L, lua_traceback);
-	err = luaL_loadbuffer_wrap(L, module->chunk,
-				   module->chunk_len, module->name);
+	err = luaL_loadbuffer_wrap(L, applet->chunk,
+				   applet->chunk_len, applet->name);
 	if (err) {
 		lua_pop(L, 2);
 		return err;
@@ -411,8 +411,8 @@ static int module_load(lua_State *L, struct lua_lsm_module *module)
 
 	/* stack: [env, traceback, _M] */
 	if (!lua_istable(L, -1)) {
-		__log_err("module <%s> is not a table: top = %d [%s]\n",
-			  module->name, lua_gettop(L), luaL_typename(L, -1));
+		__log_err("applet <%s> is not a table: top = %d [%s]\n",
+			  applet->name, lua_gettop(L), luaL_typename(L, -1));
 		lua_pop(L, 3);
 		return -EBADF;
 	}
@@ -423,19 +423,19 @@ static int module_load(lua_State *L, struct lua_lsm_module *module)
 	return 0;
 }
 
-static int lua_modules_index(lua_State *L)
+static int lua_applets_index(lua_State *L)
 {
 	const char *key = luaL_checkstring(L, 2);
-	struct lua_lsm_module *module;
+	struct lua_lsm_applet *applet;
 	int err;
 
-	/* module queries are always run with a read lock */
-	list_for_each_entry_srcu(module, &lsm_modules, list,
-				 srcu_read_lock_held(&modules_ss)) {
-		if (strcmp(module->name, key) != 0)
+	/* applet queries are always run with a read lock */
+	list_for_each_entry_srcu(applet, &lsm_applets, list,
+				 srcu_read_lock_held(&applets_ss)) {
+		if (strcmp(applet->name, key) != 0)
 			continue;
 
-		err = module_load(L, module);
+		err = applet_load(L, applet);
 		if (err) {
 			__log_err("load: %s, err = %d, top = %d\n",
 				  key, err, lua_gettop(L));
@@ -447,7 +447,7 @@ static int lua_modules_index(lua_State *L)
 		/* stack: [table, _M, key, _M] */
 		lua_rawset(L, 1);		/* table[key] = _M */
 
-		atomic_inc(&module->nloaded);
+		atomic_inc(&applet->nloaded);
 		return 1;			/* return the _M */
 	}
 
@@ -456,28 +456,28 @@ static int lua_modules_index(lua_State *L)
 }
 
 /*
- * When LuaVM is destroyed, iterate over the modules loaded in the VM
- * and update the load count in the module.
+ * When LuaVM is destroyed, iterate over the applets loaded in the VM
+ * and update the load count in the applet.
  */
-static void lua_modules_free(struct task_struct *task, lua_State *L)
+static void lua_applets_free(struct task_struct *task, lua_State *L)
 {
-	struct lua_lsm_module *module;
+	struct lua_lsm_applet *applet;
 
-	lua_getfield(L, LUA_REGISTRYINDEX, "_MODULES");
+	lua_getfield(L, LUA_REGISTRYINDEX, "_APPLETS");
 	if (!lua_istable(L, -1)) {
 		lua_pop(L, 1);
 		return;
 	}
 
-	list_for_each_entry_srcu(module, &lsm_modules, list,
-				srcu_read_lock_held(&modules_ss)) {
-		lua_pushstring(L, module->name);
+	list_for_each_entry_srcu(applet, &lsm_applets, list,
+				srcu_read_lock_held(&applets_ss)) {
+		lua_pushstring(L, applet->name);
 		lua_rawget(L, -2);
 		if (lua_istable(L, -1)) {
-			atomic_dec(&module->nloaded);
-			__log_info("<%s>: %d-%d freed module <%s>, nloaded = %d\n",
+			atomic_dec(&applet->nloaded);
+			__log_info("<%s>: %d-%d freed applet <%s>, nloaded = %d\n",
 				   task->comm, task_tgid_nr(task), task_pid_nr(task),
-				   module->name, atomic_read(&module->nloaded));
+				   applet->name, atomic_read(&applet->nloaded));
 		}
 		lua_pop(L, 1);
 	}
@@ -561,21 +561,21 @@ static int lvm_pmain(lua_State *L)
 	 * Always keep the following four immutable fields on the stack,
 	 * to avoid rebuilding this argument on repeated LSM calls.
 	 *
-	 * stack: [traceback, thread, env, _MODULES]
+	 * stack: [traceback, thread, env, _APPLETS]
 	 */
 	lua_pushcfunction(L, lua_traceback);
 	lua_pushthread(L);
 	lua_getfenv(L, -1);			/* save thread.fenv */
 
-	/* build _MODULES table with metatable */
-	lua_newtable(L);			/* _MODULES table */
+	/* build _APPLETS table with metatable */
+	lua_newtable(L);			/* _APPLETS table */
 	lua_createtable(L, 0, 1);		/* metatable */
-	lua_pushcfunction(L, lua_modules_index); /* TODO: pass it as args */
+	lua_pushcfunction(L, lua_applets_index); /* TODO: pass it as args */
 	lua_setfield(L, -2, "__index");		/* metatable.__index = func */
-	/* setmetatable(_MODULES, metatable) */
+	/* setmetatable(_APPLETS, metatable) */
 	lua_setmetatable(L, -2);
 	lua_pushvalue(L, -1);
-	lua_setfield(L, LUA_REGISTRYINDEX, "_MODULES");
+	lua_setfield(L, LUA_REGISTRYINDEX, "_APPLETS");
 
 	/* return four immutable fields */
 	return 4;
@@ -616,7 +616,7 @@ static void lua_state_free(struct lvm_state *lvm)
 	lvm->L = NULL;
 }
 
-/********************************** module **********************************/
+/********************************** applet **********************************/
 
 static int lvm_writer(lua_State *L, const void *b, size_t size, void *B)
 {
@@ -625,19 +625,19 @@ static int lvm_writer(lua_State *L, const void *b, size_t size, void *B)
 	return 0;
 }
 
-static void lua_lsm_module_free(struct lua_lsm_module *module)
+static void lua_lsm_applet_free(struct lua_lsm_applet *applet)
 {
-	kfree(module->chunk);
-	kfree(module->name);
-	kfree(module->author);
-	kfree(module->description);
-	kfree(module->license);
-	kfree(module);
+	kfree(applet->chunk);
+	kfree(applet->name);
+	kfree(applet->author);
+	kfree(applet->description);
+	kfree(applet->license);
+	kfree(applet);
 }
 
-int module_register(const char *code, size_t len)
+int applet_register(const char *code, size_t len)
 {
-	struct lua_lsm_module *module, *m;
+	struct lua_lsm_applet *applet, *m;
 	struct lvm_state lvm;
 	lua_State *L;
 	luaL_Buffer B;
@@ -670,15 +670,15 @@ int module_register(const char *code, size_t len)
 		err = -EBADF;
 		goto err_free_lua;
 	}
-	__log_info("lua module loaded, top = %d\n", lua_gettop(L));
+	__log_info("lua applet loaded, top = %d\n", lua_gettop(L));
 
 	err = -ENOMEM;
-	module = kzalloc(sizeof(*module), GFP_KERNEL);
-	if (!module)
+	applet = kzalloc(sizeof(*applet), GFP_KERNEL);
+	if (!applet)
 		goto err_free_lua;
 
-	WRITE_ONCE(module->state, LMS_STATE_COMING);
-	__BITMAP_ZERO(&module->hookfuncs);
+	WRITE_ONCE(applet->state, LAS_STATE_COMING);
+	__BITMAP_ZERO(&applet->hookfuncs);
 
 	/* traversal the result table */
 	err = -EINVAL;
@@ -689,18 +689,18 @@ int module_register(const char *code, size_t len)
 			int type;
 			int offset;
 		} fields[] = {
-			{ "name",        LUA_TSTRING, offsetof(struct lua_lsm_module, name) },
-			{ "author",      LUA_TSTRING, offsetof(struct lua_lsm_module, author) },
-			{ "description", LUA_TSTRING, offsetof(struct lua_lsm_module, description) },
-			{ "license",     LUA_TSTRING, offsetof(struct lua_lsm_module, license) },
-			{ "version",     LUA_TNUMBER, offsetof(struct lua_lsm_module, version) },
+			{ "name",        LUA_TSTRING, offsetof(struct lua_lsm_applet, name) },
+			{ "author",      LUA_TSTRING, offsetof(struct lua_lsm_applet, author) },
+			{ "description", LUA_TSTRING, offsetof(struct lua_lsm_applet, description) },
+			{ "license",     LUA_TSTRING, offsetof(struct lua_lsm_applet, license) },
+			{ "version",     LUA_TNUMBER, offsetof(struct lua_lsm_applet, version) },
 			{ NULL }
 		};
 		const char *key, *s;
 		char *p;
 
 		if (!lua_isstring(L, -2)) {
-			__log_err("module table index must be a string\n");
+			__log_err("applet table index must be a string\n");
 			lua_pop(L, 1);
 			continue;
 		}
@@ -717,14 +717,14 @@ int module_register(const char *code, size_t len)
 				break;
 			}
 
-			p = (char *)module + fields[i].offset;
+			p = (char *)applet + fields[i].offset;
 			switch (lua_type(L, -1)) {
 			case LUA_TSTRING:
 				s = lua_tostring(L, -1);
 				*(const char **)p = kstrdup(s, GFP_KERNEL);
 				if (!*(const char **)p) {
 					err = -ENOMEM;
-					goto err_free_module;
+					goto err_free_applet;
 				}
 				break;
 			case LUA_TNUMBER:
@@ -749,8 +749,8 @@ int module_register(const char *code, size_t len)
 					break;
 				}
 
-				module->nhooks += 1;
-				__BITMAP_SET(i, &module->hookfuncs);
+				applet->nhooks += 1;
+				__BITMAP_SET(i, &applet->hookfuncs);
 
 				__log_info("hookfunc = %s\n", key);
 				break;
@@ -764,13 +764,13 @@ int module_register(const char *code, size_t len)
 		lua_pop(L, 1);
 	}
 
-	if (!module->name)
-		goto err_free_module;
+	if (!applet->name)
+		goto err_free_applet;
 
 	/* Recompile with the new name */
-	err = luaL_loadbuffer_wrap(L, code, len, module->name);
+	err = luaL_loadbuffer_wrap(L, code, len, applet->name);
 	if (err)
-		goto err_free_module;
+		goto err_free_applet;
 
 	/* dump function */
 	luaL_checktype(L, -1, LUA_TFUNCTION);
@@ -779,78 +779,78 @@ int module_register(const char *code, size_t len)
 	if (status != 0) {
 		__log_err("dump: unable to dump the function\n");
 		err = -EFAULT;
-		goto err_free_module;
+		goto err_free_applet;
 	}
 	luaL_pushresult(&B);
 	/* stack: [traceback, _M, func, chunk] */
 	chunk = lua_tolstring(L, -1, &chunk_len);
 	__log_info("[%s] compiled, source_len = %d, chunk_len = %d\n",
-		   module->name, (int)len, (int)chunk_len);
+		   applet->name, (int)len, (int)chunk_len);
 
-	module->chunk = kmalloc(chunk_len, GFP_KERNEL);
-	if (!module->chunk)
-		goto err_free_module;
-	memcpy(module->chunk, chunk, chunk_len);
-	module->chunk_len = chunk_len;
+	applet->chunk = kmalloc(chunk_len, GFP_KERNEL);
+	if (!applet->chunk)
+		goto err_free_applet;
+	memcpy(applet->chunk, chunk, chunk_len);
+	applet->chunk_len = chunk_len;
 
-	INIT_LIST_HEAD(&module->shdicts);
-	spin_lock_init(&module->shdict_lock);
-	atomic_set(&module->shdict_count, 0);
+	INIT_LIST_HEAD(&applet->shdicts);
+	spin_lock_init(&applet->shdict_lock);
+	atomic_set(&applet->shdict_count, 0);
 
-	INIT_LIST_HEAD(&module->kvnodes);
-	spin_lock_init(&module->kvnodes_lock);
-	atomic_set(&module->kvnodes_count, 0);
+	INIT_LIST_HEAD(&applet->kvnodes);
+	spin_lock_init(&applet->kvnodes_lock);
+	atomic_set(&applet->kvnodes_count, 0);
 
 	err = -EEXIST;
-	mutex_lock(&modules_mutex);
-	list_for_each_entry(m, &lsm_modules, list) {
-		if (strcmp(module->name, m->name) == 0) {
+	mutex_lock(&applets_mutex);
+	list_for_each_entry(m, &lsm_applets, list) {
+		if (strcmp(applet->name, m->name) == 0) {
 			found = 1;
 			break;
 		}
 	}
 	if (!found) {
 		for (i = 0; lsm_func_stats[i].name; i++) {
-			if (__BITMAP_ISSET(i, &module->hookfuncs))
+			if (__BITMAP_ISSET(i, &applet->hookfuncs))
 				atomic_inc(&lsm_func_stats[i].nhooks);
 		}
 
-		WRITE_ONCE(module->state, LMS_STATE_LIVE);
-		list_add_tail_rcu(&module->list, &lsm_modules);
+		WRITE_ONCE(applet->state, LAS_STATE_LIVE);
+		list_add_tail_rcu(&applet->list, &lsm_applets);
 	}
-	mutex_unlock(&modules_mutex);
+	mutex_unlock(&applets_mutex);
 
 	if (found) {
-		__log_err("module <%s> registered already\n", module->name);
-		goto err_free_module;
+		__log_err("applet <%s> registered already\n", applet->name);
+		goto err_free_applet;
 	}
 
-	pr_info("module <%s> registered with %d filters\n",
-		module->name, module->nhooks);
+	pr_info("applet <%s> registered with %d filters\n",
+		applet->name, applet->nhooks);
 
 	lua_state_free(&lvm);
 	return 0;
 
-err_free_module:
-	lua_lsm_module_free(module);
+err_free_applet:
+	lua_lsm_applet_free(applet);
 err_free_lua:
 	lua_state_free(&lvm);
 
 	return err;
 }
 
-static int lvm_remove_module(lua_State *L, struct lua_lsm_module *module)
+static int lvm_remove_applet(lua_State *L, struct lua_lsm_applet *applet)
 {
 	int err = -ENOENT;
-	/* registry._MODULES[modname] = nil */
-	lua_getfield(L, LUA_REGISTRYINDEX, "_MODULES");
+	/* registry._APPLETS[modname] = nil */
+	lua_getfield(L, LUA_REGISTRYINDEX, "_APPLETS");
 	if (lua_istable(L, -1)) {
-		lua_pushstring(L, module->name);
+		lua_pushstring(L, applet->name);
 		lua_rawget(L, -2);
 		if (lua_istable(L, -1)) {
 			lua_pop(L, 1);
 
-			lua_pushstring(L, module->name);
+			lua_pushstring(L, applet->name);
 			lua_pushnil(L);
 			lua_rawset(L, -3);
 
@@ -865,9 +865,9 @@ static int lvm_remove_module(lua_State *L, struct lua_lsm_module *module)
 	return err;
 }
 
-static int task_remove_module(struct task_struct *task, void *arg)
+static int task_remove_applet(struct task_struct *task, void *arg)
 {
-	struct lua_lsm_module *module = arg;
+	struct lua_lsm_applet *applet = arg;
 	lua_State *L;
 	int err;
 
@@ -878,38 +878,38 @@ static int task_remove_module(struct task_struct *task, void *arg)
 	if (!L)
 		return -EAGAIN;
 
-	err = lvm_remove_module(L, module);
+	err = lvm_remove_applet(L, applet);
 	lvm_put_to_task(task, L);
 	return err;
 }
 
-static int tasks_lvm_remove_module(struct lua_lsm_module *module, int *nbusy)
+static int tasks_lvm_remove_applet(struct lua_lsm_applet *applet, int *nbusy)
 {
 	struct task_struct *g, *task;
 	int count = 0;
 	int err;
 
 	*nbusy = 0;
-	/* remove loaded module from every Lua VM */
+	/* remove loaded applet from every Lua VM */
 	read_lock(&tasklist_lock);
 	for_each_process_thread(g, task) {
 		if (task == current)
-			err = task_remove_module(task, module);
+			err = task_remove_applet(task, applet);
 		else
-			err = task_call_func(task, task_remove_module, module);
+			err = task_call_func(task, task_remove_applet, applet);
 
 		if (!err) {
 			count++;
-			__log_info("<%s>: err = [ OK ] \t<%s>: %d-%d\n", module->name,
+			__log_info("<%s>: err = [ OK ] \t<%s>: %d-%d\n", applet->name,
 				   task->comm, task_tgid_nr(task), task_pid_nr(task));
 		} else if (err == -EBUSY || err == -EAGAIN) {
 			*nbusy += 1;
 			__log_info("<%s>: err = %s \t<%s>: %d-%d\n",
-				   module->name, err == -EBUSY ? "EBUSY" : "EAGAIN",
+				   applet->name, err == -EBUSY ? "EBUSY" : "EAGAIN",
 				   task->comm, task_tgid_nr(task), task_pid_nr(task));
 		} else {
 			__log_info_ratelimited("<%s>: err = %s \t<%s>: %d-%d\n",
-					       module->name,
+					       applet->name,
 					       err == -ENOENT ? "[ENOENT]" : "unknown",
 					       task->comm, task_tgid_nr(task), task_pid_nr(task));
 		}
@@ -922,71 +922,71 @@ static int tasks_lvm_remove_module(struct lua_lsm_module *module, int *nbusy)
  * Due to the limitations of schedule_on_each_cpu(), global variables
  * are used to pass parameters to the callback function.
  */
-static struct lua_lsm_module *work_ctx_remove_module;
+static struct lua_lsm_applet *work_ctx_remove_applet;
 static atomic_t work_ctx_remove_count;
 
-static void softirq_lvm_remove_module(struct work_struct *work)
+static void softirq_lvm_remove_applet(struct work_struct *work)
 {
-	struct lua_lsm_module *module = work_ctx_remove_module;
+	struct lua_lsm_applet *applet = work_ctx_remove_applet;
 	int cpu = smp_processor_id();
 	int err;
 
-	WARN_ON(!work_ctx_remove_module);
+	WARN_ON(!work_ctx_remove_applet);
 	/*
 	 * Disable softirq to prevent triggered softirq or RCU from
 	 * changing the Lua VM environment.
 	 */
 	local_bh_disable();
-	err = lvm_remove_module(per_cpu(irq_lvms, cpu)->L, module);
+	err = lvm_remove_applet(per_cpu(irq_lvms, cpu)->L, applet);
 	if (!err) {
 		atomic_inc(&work_ctx_remove_count);
 		__log_info("<%s>: err = [ OK ] \t<softirq-%d>, count = %d\n",
-			   module->name, cpu, atomic_read(&work_ctx_remove_count));
+			   applet->name, cpu, atomic_read(&work_ctx_remove_count));
 	}
 	local_bh_enable();
 }
 
-int module_unregister(const char *name)
+int applet_unregister(const char *name)
 {
-	struct lua_lsm_module *module;
-	struct module_shdict *shdict, *tmp;
+	struct lua_lsm_applet *applet;
+	struct applet_shdict *shdict, *tmp;
 	int count = 0, nloaded, nbusy;
 	unsigned int cpu;
 	int found = 0;
 	int err;
 	int i;
 
-	mutex_lock(&modules_mutex);
-	list_for_each_entry(module, &lsm_modules, list) {
-		if (strcmp(module->name, name) == 0) {
+	mutex_lock(&applets_mutex);
+	list_for_each_entry(applet, &lsm_applets, list) {
+		if (strcmp(applet->name, name) == 0) {
 			found = 1;
 			break;
 		}
 	}
-	if (found && READ_ONCE(module->state) == LMS_STATE_LIVE) {
-		WRITE_ONCE(module->state, LMS_STATE_GOING);
+	if (found && READ_ONCE(applet->state) == LAS_STATE_LIVE) {
+		WRITE_ONCE(applet->state, LAS_STATE_GOING);
 
 		for (i = 0; lsm_func_stats[i].name; i++) {
-			if (__BITMAP_ISSET(i, &module->hookfuncs))
+			if (__BITMAP_ISSET(i, &applet->hookfuncs))
 				atomic_dec(&lsm_func_stats[i].nhooks);
 		}
 	}
 
 	if (!found) {
-		mutex_unlock(&modules_mutex);
+		mutex_unlock(&applets_mutex);
 		return -ENOENT;
 	}
 
-	pr_info("Prepare to unregister module <%s> ...\n", name);
+	pr_info("Prepare to unregister applet <%s> ...\n", name);
 
-	synchronize_srcu(&modules_ss);
+	synchronize_srcu(&applets_ss);
 
-	nloaded = atomic_read(&module->nloaded);
-	/* remove loaded module from every Lua VM */
+	nloaded = atomic_read(&applet->nloaded);
+	/* remove loaded applet from every Lua VM */
 	if (nloaded > 0) {
-		count += tasks_lvm_remove_module(module, &nbusy);
+		count += tasks_lvm_remove_applet(applet, &nbusy);
 
-		__log_info("Unregister module <%s> from task, freed = %d/%d, nbusy = %d\n",
+		__log_info("Unregister applet <%s> from task, freed = %d/%d, nbusy = %d\n",
 			   name, count, nloaded, nbusy);
 	}
 
@@ -994,111 +994,111 @@ int module_unregister(const char *name)
 	 * At this time, LuaVM may still be released asynchronously,
 	 * so the nloaded will be updated in the air.
 	 */
-	nloaded = atomic_read(&module->nloaded);
+	nloaded = atomic_read(&applet->nloaded);
 	if (count < nloaded) {
 		/*
 		 * Since global variables are used, locking ensures that only
 		 * one instance of the softirq LuaVM offload is executed.
 		 */
-		work_ctx_remove_module = module;
+		work_ctx_remove_applet = applet;
 		atomic_set(&work_ctx_remove_count, 0);
 
-		err = schedule_on_each_cpu(softirq_lvm_remove_module);
+		err = schedule_on_each_cpu(softirq_lvm_remove_applet);
 		WARN_ON(err);
 		count += atomic_read(&work_ctx_remove_count);
 
-		__log_info("Unregister module <%s> from pcpu, freed = %d/%d\n",
+		__log_info("Unregister applet <%s> from pcpu, freed = %d/%d\n",
 			   name, count, nloaded);
 	}
 
-	nloaded = atomic_read(&module->nloaded);
+	nloaded = atomic_read(&applet->nloaded);
 	if (count < nloaded) {
 		/* ditto for the idle 'swapper' tasks */
 		cpus_read_lock();
 		for_each_possible_cpu(cpu) {
 			/* TODO: remove 'swapper' tasks Lua VM */
-			err = task_call_func(idle_task(cpu), task_remove_module, module);
+			err = task_call_func(idle_task(cpu), task_remove_applet, applet);
 			if (!err)
 				count++;
 		}
 		cpus_read_unlock();
 
-		__log_info("Unregister module <%s> from swapper, freed = %d/%d\n",
-			   name, count, atomic_read(&module->nloaded));
+		__log_info("Unregister applet <%s> from swapper, freed = %d/%d\n",
+			   name, count, atomic_read(&applet->nloaded));
 	}
 
-	nloaded = atomic_read(&module->nloaded);
+	nloaded = atomic_read(&applet->nloaded);
 	if (count < nloaded && nbusy > 0) {
 		for (i = 1; i <= 5; i++) {
-			count += tasks_lvm_remove_module(module, &nbusy);
+			count += tasks_lvm_remove_applet(applet, &nbusy);
 			WARN_ON(count > nloaded);
 
-			__log_info("Unregister module <%s> from task, freed = %d/%d, nbusy = %d, loop = %d\n",
+			__log_info("Unregister applet <%s> from task, freed = %d/%d, nbusy = %d, loop = %d\n",
 				name, count, nloaded, nbusy, i);
 
-			nloaded = atomic_read(&module->nloaded);
+			nloaded = atomic_read(&applet->nloaded);
 			if (count == nloaded || nbusy == 0)
 				break;
 
 			msleep(500 * i);
 
-			nloaded = atomic_read(&module->nloaded);
+			nloaded = atomic_read(&applet->nloaded);
 			if (count == nloaded)
 				break;
 		}
 	}
 
-	if (atomic_sub_return(count, &module->nloaded) == 0) {
+	if (atomic_sub_return(count, &applet->nloaded) == 0) {
 		/*
 		 * shdict and kvcache MUST be freed last, as GC objects may
 		 * still call it.
 		 */
-		list_for_each_entry_safe(shdict, tmp, &module->shdicts, list) {
+		list_for_each_entry_safe(shdict, tmp, &applet->shdicts, list) {
 			list_del(&shdict->list);
 			kvcache_dict_free(&shdict->dict);
 			kfree(shdict);
-			atomic_dec(&module->shdict_count);
+			atomic_dec(&applet->shdict_count);
 		}
 
-		kvcache_module_nodes_gc(module);
+		kvcache_applet_nodes_gc(applet);
 
-		list_del_rcu(&module->list);
-		synchronize_srcu(&modules_ss);
-		lua_lsm_module_free(module);
+		list_del_rcu(&applet->list);
+		synchronize_srcu(&applets_ss);
+		lua_lsm_applet_free(applet);
 		err = 0;
 	} else {
-		WRITE_ONCE(module->state, LMS_STATE_ZOMBIE);
+		WRITE_ONCE(applet->state, LAS_STATE_ZOMBIE);
 		err = -EBUSY;
 	}
-	mutex_unlock(&modules_mutex);
+	mutex_unlock(&applets_mutex);
 
-	pr_info("Unregistered module <%s> from %d/%d Lua VMs, vm_nusage = %d\n",
+	pr_info("Unregistered applet <%s> from %d/%d Lua VMs, vm_nusage = %d\n",
 		name, count, nloaded, atomic_read(&vm_nusage));
 
 	return err;
 }
 
-int modules_show(struct seq_file *m, void *v)
+int applets_show(struct seq_file *m, void *v)
 {
-	struct lua_lsm_module *module;
+	struct lua_lsm_applet *applet;
 	int idx;
 
-	seq_printf(m, "modules for lua-lsm\n");
+	seq_printf(m, "applets for lua-lsm\n");
 	seq_printf(m, "%-20s %-10s %6s %4s %5s %6s %6s %-34s\n",
 		   "name", "license", "size", "nlsm",
 		   "nload", "shdict", "kvnode", "author");
 	seq_printf(m, "%s\n", TABLINE);
 
-	idx = srcu_read_lock(&modules_ss);
-	list_for_each_entry_srcu(module, &lsm_modules, list,
-				 srcu_read_lock_held(&modules_ss)) {
+	idx = srcu_read_lock(&applets_ss);
+	list_for_each_entry_srcu(applet, &lsm_applets, list,
+				 srcu_read_lock_held(&applets_ss)) {
 		seq_printf(m, "%-20s %-10s %6zu %4d %5d %6d %6d %-34s\n",
-			   module->name, module->license, module->chunk_len,
-			   module->nhooks, atomic_read(&module->nloaded),
-			   atomic_read(&module->shdict_count),
-			   atomic_read(&module->kvnodes_count), module->author);
+			   applet->name, applet->license, applet->chunk_len,
+			   applet->nhooks, atomic_read(&applet->nloaded),
+			   atomic_read(&applet->shdict_count),
+			   atomic_read(&applet->kvnodes_count), applet->author);
 	}
-	srcu_read_unlock(&modules_ss, idx);
+	srcu_read_unlock(&applets_ss, idx);
 	return 0;
 }
 
@@ -1119,7 +1119,7 @@ void task_blob_free(struct task_struct *task)
 	struct lvm_state *lvm = &llt->lvm;
 
 	if (lvm->L) {
-		lua_modules_free(task, lvm->L);
+		lua_applets_free(task, lvm->L);
 		lua_state_free(lvm);
 	}
 }
@@ -1229,7 +1229,7 @@ static int __init lua_lsm_init(void)
 		per_cpu(irq_lvms, cpu) = lvm;
 	}
 
-	/* Register only the hooks that Lua-LSM exposes to modules. */
+	/* Register only the hooks that Lua-LSM exposes to applets. */
 	for (i = 0; i < ARRAY_SIZE(lua_lsm_hooks); i++) {
 		BUG_ON(i >= __LL_NR_MAX);
 
