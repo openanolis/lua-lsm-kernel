@@ -18,11 +18,11 @@
 
 #define CACHE_CAPACITY	1024
 
-struct lua_lsm_module;
+struct lua_lsm_applet;
 
 struct kvcache_node {
 	const char *key;
-	struct lua_lsm_module *module;
+	struct lua_lsm_applet *applet;
 	struct kvcache_dict *dict;
 	atomic_t refcount;
 	rwlock_t lock;
@@ -33,7 +33,7 @@ struct kvcache_node {
 		void *p;
 	};
 	RB_ENTRY(kvcache_node) node;
-	struct list_head modlist;
+	struct list_head applist;
 };
 
 struct kvcache_dict {
@@ -48,14 +48,14 @@ struct kvcache_dict {
 void kvcache_stats_show(struct seq_file *m);
 #endif
 
-int kvcache_module_nodes_gc(struct lua_lsm_module *module);
+int kvcache_applet_nodes_gc(struct lua_lsm_applet *applet);
 void kvcache_dict_free(struct kvcache_dict *dict);
 void kvcache_dict_init(struct kvcache_dict *dict);
 
 /******************************** object cache *******************************/
 
-extern const int _module_sentinel;
-#define MODULE_KEY	((void *)&_module_sentinel)
+extern const int _applet_sentinel;
+#define APPLET_KEY	((void *)&_applet_sentinel)
 
 int lua_object_get(lua_State *L, struct kvcache_dict *dict);
 int lua_object_incr(lua_State *L, struct kvcache_dict *dict);

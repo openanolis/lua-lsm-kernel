@@ -55,7 +55,7 @@ static int kvcache_node_cmp(struct kvcache_node *n1, struct kvcache_node *n2)
 
 	if (n != 0)
 		return n;
-	return (char *)n1->module - (char *)n2->module;
+	return (char *)n1->applet - (char *)n2->applet;
 }
 
 RB_GENERATE_STATIC(kvcache, kvcache_node, node, kvcache_node_cmp);
@@ -68,7 +68,7 @@ static int kvcache_result(lua_State *L, int err)
 }
 
 static struct kvcache_node *
-kvcache_node_alloc(struct kvcache_dict *dict, struct lua_lsm_module *module,
+kvcache_node_alloc(struct kvcache_dict *dict, struct lua_lsm_applet *applet,
 		   const char *key, size_t len)
 {
 	size_t l = sizeof(struct kvcache_node);
@@ -87,7 +87,7 @@ kvcache_node_alloc(struct kvcache_dict *dict, struct lua_lsm_module *module,
 		node->key = NULL;
 	}
 	node->tt = LUA_TNIL;
-	node->module = module;
+	node->applet = applet;
 	node->dict = dict;
 	refcount_init(&node->refcount, 1);
 	rwlock_init(&node->lock);
@@ -129,13 +129,13 @@ static void kvcache_node_drop(struct kvcache_node *node)
 
 static struct kvcache_node *
 kvcache_lookup(struct kvcache_dict *dict,
-	       struct lua_lsm_module *module, const char *key)
+	       struct lua_lsm_applet *applet, const char *key)
 {
 	struct kvcache_node tmp, *node;
 	unsigned long flags;
 
 	tmp.key = key;
-	tmp.module = module;
+	tmp.applet = applet;
 	read_lock_irqsave(&dict->lock, flags);
 	node = RB_FIND(kvcache, &dict->root, &tmp);
 	kvcache_node_hold(node);
@@ -144,8 +144,8 @@ kvcache_lookup(struct kvcache_dict *dict,
 }
 
 static struct kvcache_node *
-kvcache_module_link(struct kvcache_dict *dict,
-		    struct lua_lsm_module *module, struct kvcache_node *node)
+kvcache_applet_link(struct kvcache_dict *dict,
+		    struct lua_lsm_applet *applet, struct kvcache_node *node)
 {
 	struct kvcache_node *prev;
 	unsigned long flags;
@@ -162,12 +162,12 @@ kvcache_module_link(struct kvcache_dict *dict,
 		kvcache_node_hold(prev);
 	} else {
 		atomic_inc(&dict->count);
-		if (module) {
-			WARN_ON(READ_ONCE(module->state) != LMS_STATE_LIVE);
-			spin_lock(&module->kvnodes_lock);
-			list_add_tail_rcu(&node->modlist, &module->kvnodes);
-			atomic_inc(&module->kvnodes_count);
-			spin_unlock(&module->kvnodes_lock);
+		if (applet) {
+			WARN_ON(READ_ONCE(applet->state) != LAS_STATE_LIVE);
+			spin_lock(&applet->kvnodes_lock);
+			list_add_tail_rcu(&node->applist, &applet->kvnodes);
+			atomic_inc(&applet->kvnodes_count);
+			spin_unlock(&applet->kvnodes_lock);
 		}
 	}
 
@@ -177,29 +177,29 @@ unlock:
 }
 
 static void
-kvcache_module_unlink_unlocked(struct kvcache_dict *dict,
-			       struct lua_lsm_module *module,
+kvcache_applet_unlink_unlocked(struct kvcache_dict *dict,
+			       struct lua_lsm_applet *applet,
 			       struct kvcache_node *node)
 {
 	RB_REMOVE(kvcache, &dict->root, node);
 	atomic_dec(&dict->count);
-	if (module) {
-		spin_lock(&module->kvnodes_lock);
-		list_del_rcu(&node->modlist);
-		atomic_dec(&module->kvnodes_count);
-		spin_unlock(&module->kvnodes_lock);
+	if (applet) {
+		spin_lock(&applet->kvnodes_lock);
+		list_del_rcu(&node->applist);
+		atomic_dec(&applet->kvnodes_count);
+		spin_unlock(&applet->kvnodes_lock);
 	}
 }
 
 static void
-kvcache_module_unlink(struct kvcache_dict *dict,
-		      struct lua_lsm_module *module,
+kvcache_applet_unlink(struct kvcache_dict *dict,
+		      struct lua_lsm_applet *applet,
 		      struct kvcache_node *node)
 {
 	unsigned long flags;
 
 	write_lock_irqsave(&dict->lock, flags);
-	kvcache_module_unlink_unlocked(dict, module, node);
+	kvcache_applet_unlink_unlocked(dict, applet, node);
 	write_unlock_irqrestore(&dict->lock, flags);
 }
 
@@ -261,7 +261,7 @@ static int kvcache_node_refill(lua_State *L, int idx, struct kvcache_node *node)
 }
 
 static int kvcache_set(lua_State *L, struct kvcache_dict *dict,
-		       struct lua_lsm_module *module)
+		       struct lua_lsm_applet *applet)
 {
 	size_t len;
 	const char *key = luaL_checklstring(L, 2, &len);
@@ -269,12 +269,12 @@ static int kvcache_set(lua_State *L, struct kvcache_dict *dict,
 	struct kvcache_node *node, *prev;
 	int err;
 
-	node = kvcache_lookup(dict, module, key);
+	node = kvcache_lookup(dict, applet, key);
 	if (!node) {
 		if (tt == LUA_TNIL)
 			goto ret;
 
-		node = kvcache_node_alloc(dict, module, key, len);
+		node = kvcache_node_alloc(dict, applet, key, len);
 		if (!node)
 			return kvcache_result(L, -ENOMEM);
 
@@ -284,7 +284,7 @@ static int kvcache_set(lua_State *L, struct kvcache_dict *dict,
 			return kvcache_result(L, err);
 		}
 
-		prev = kvcache_module_link(dict, module, node);
+		prev = kvcache_applet_link(dict, applet, node);
 		if (prev) {
 			kvcache_node_free(node);
 
@@ -296,7 +296,7 @@ static int kvcache_set(lua_State *L, struct kvcache_dict *dict,
 		}
 	} else {
 		if (tt == LUA_TNIL) {
-			kvcache_module_unlink(dict, module, node);
+			kvcache_applet_unlink(dict, applet, node);
 			kvcache_node_drop(node);
 			err = 0;
 		} else {
@@ -340,12 +340,12 @@ static int kvcache_node_get(lua_State *L, struct kvcache_node *node)
 }
 
 static int kvcache_get(lua_State *L, struct kvcache_dict *dict,
-		       struct lua_lsm_module *module)
+		       struct lua_lsm_applet *applet)
 {
 	const char *key = luaL_checkstring(L, 2);
 	struct kvcache_node *node;
 
-	node = kvcache_lookup(dict, module, key);
+	node = kvcache_lookup(dict, applet, key);
 	if (node) {
 		kvcache_node_get(L, node);
 		kvcache_node_drop(node);
@@ -356,7 +356,7 @@ static int kvcache_get(lua_State *L, struct kvcache_dict *dict,
 }
 
 static int kvcache_incr(lua_State *L, struct kvcache_dict *dict,
-			struct lua_lsm_module *module)
+			struct lua_lsm_applet *applet)
 {
 	size_t len;
 	const char *key = luaL_checklstring(L, 2, &len);
@@ -365,16 +365,16 @@ static int kvcache_incr(lua_State *L, struct kvcache_dict *dict,
 	unsigned long flags;
 	int err;
 
-	node = kvcache_lookup(dict, module, key);
+	node = kvcache_lookup(dict, applet, key);
 	if (!node) {
-		node = kvcache_node_alloc(dict, module, key, len);
+		node = kvcache_node_alloc(dict, applet, key, len);
 		if (!node)
 			return kvcache_result(L, -ENOMEM);
 
 		node->n = n;
 		node->tt = LUA_TNUMBER;
 
-		prev = kvcache_module_link(dict, module, node);
+		prev = kvcache_applet_link(dict, applet, node);
 		if (prev) {
 			kvcache_node_free(node);
 
@@ -408,39 +408,39 @@ update:
  * Currently, there's no efficient RCU read-side traversal solution for
  * rbtree. Therefore, a spinlock is used to synchronize the release of
  * kvcache_nodes along the following two paths:
- *   - Release the entire kvnodes list when the module is released
+ *   - Release the entire kvnodes list when the applet is released
  *   - Release the entire kvcache_dict when the kernel object is released
  */
 static DEFINE_SPINLOCK(nodes_gc_lock);
 
-int kvcache_module_nodes_gc(struct lua_lsm_module *module)
+int kvcache_applet_nodes_gc(struct lua_lsm_applet *applet)
 {
 	struct kvcache_node *node, *tmp;
 	int count, n = 0;
 
 	spin_lock_bh(&nodes_gc_lock);
-	list_for_each_entry(node, &module->kvnodes, modlist) {
+	list_for_each_entry(node, &applet->kvnodes, applist) {
 		struct kvcache_dict *dict = node->dict;
 
 		BUG_ON(!dict);
 		/*
-		 * module is set to NULL, so there is no need to remove
-		 * node from the module kvnodes queue.
+		 * applet is set to NULL, so there is no need to remove
+		 * node from the applet kvnodes queue.
 		 */
-		kvcache_module_unlink(dict, NULL, node);
+		kvcache_applet_unlink(dict, NULL, node);
 	}
 	spin_unlock_bh(&nodes_gc_lock);
 
-	count = atomic_read(&module->kvnodes_count);
-	list_for_each_entry_safe(node, tmp, &module->kvnodes, modlist) {
-		list_del(&node->modlist);
-		atomic_dec(&module->kvnodes_count);
+	count = atomic_read(&applet->kvnodes_count);
+	list_for_each_entry_safe(node, tmp, &applet->kvnodes, applist) {
+		list_del(&node->applist);
+		atomic_dec(&applet->kvnodes_count);
 		kvcache_node_drop(node);
 		n += 1;
 	}
 
-	__log_info("module <%s>, kvnodes_count = %d, freed = %d\n",
-		   module->name, count, n);
+	__log_info("applet <%s>, kvnodes_count = %d, freed = %d\n",
+		   applet->name, count, n);
 	WARN_ON(count != n);
 	return n;
 }
@@ -448,25 +448,25 @@ int kvcache_module_nodes_gc(struct lua_lsm_module *module)
 void kvcache_dict_free(struct kvcache_dict *dict)
 {
 	struct kvcache_node *node, *n;
-	struct lua_lsm_module *module;
+	struct lua_lsm_applet *applet;
 
 	if (atomic_read(&dict->count) == 0)
 		return;
 
 	spin_lock_bh(&nodes_gc_lock);
 	RB_FOREACH(node, kvcache, &dict->root) {
-		module = node->module;
-		if (module) {
-			spin_lock(&module->kvnodes_lock);
-			list_del_rcu(&node->modlist);
-			atomic_dec(&module->kvnodes_count);
-			spin_unlock(&module->kvnodes_lock);
+		applet = node->applet;
+		if (applet) {
+			spin_lock(&applet->kvnodes_lock);
+			list_del_rcu(&node->applist);
+			atomic_dec(&applet->kvnodes_count);
+			spin_unlock(&applet->kvnodes_lock);
 		}
 	}
 	spin_unlock_bh(&nodes_gc_lock);
 
 	RB_FOREACH_SAFE(node, kvcache, &dict->root, n) {
-		kvcache_module_unlink_unlocked(dict, NULL, node);
+		kvcache_applet_unlink_unlocked(dict, NULL, node);
 		kvcache_node_drop(node);
 	}
 	WARN_ON(atomic_read(&dict->count) != 0);
@@ -482,14 +482,14 @@ void kvcache_dict_init(struct kvcache_dict *dict)
 
 /******************************** object cache *******************************/
 
-const int _module_sentinel;
+const int _applet_sentinel;
 
-static struct lua_lsm_module *module_from_object_fenv(lua_State *L, int idx)
+static struct lua_lsm_applet *applet_from_object_fenv(lua_State *L, int idx)
 {
-	struct lua_lsm_module *module;
+	struct lua_lsm_applet *applet;
 
 	lua_getfenv(L, 1);
-	lua_pushlightuserdata(L, MODULE_KEY);
+	lua_pushlightuserdata(L, APPLET_KEY);
 	lua_gettable(L, -2);
 	if (!lua_islightuserdata(L, -1)) {
 		const char * __maybe_unused key = luaL_checkstring(L, 2);
@@ -507,30 +507,30 @@ static struct lua_lsm_module *module_from_object_fenv(lua_State *L, int idx)
 		return NULL;
 	}
 
-	module = lua_touserdata(L, -1);
+	applet = lua_touserdata(L, -1);
 	lua_pop(L, 2);
-	return module;
+	return applet;
 }
 
 int lua_object_get(lua_State *L, struct kvcache_dict *dict)
 {
-	struct lua_lsm_module *module;
+	struct lua_lsm_applet *applet;
 
-	module = module_from_object_fenv(L, 1);
-	if (!module)
+	applet = applet_from_object_fenv(L, 1);
+	if (!applet)
 		return 0;
-	return kvcache_get(L, dict, module);
+	return kvcache_get(L, dict, applet);
 }
 
 int lua_object_incr(lua_State *L, struct kvcache_dict *dict)
 {
-	struct lua_lsm_module *module;
+	struct lua_lsm_applet *applet;
 
-	module = module_from_object_fenv(L, 1);
-	if (!module)
+	applet = applet_from_object_fenv(L, 1);
+	if (!applet)
 		return kvcache_result(L, -ESRCH);
 
-	return kvcache_incr(L, dict, module);
+	return kvcache_incr(L, dict, applet);
 }
 
 /*
@@ -546,8 +546,8 @@ int lua_object_incr(lua_State *L, struct kvcache_dict *dict)
  *		    end
  *		    mt = getmetatable(mt)
  *		until mt == nil
- *		local module = fenv.MODULE_KEY
- *		return C.kvcache_get(L, object.kvcache, module, key)
+ *		local applet = fenv.APPLET_KEY
+ *		return C.kvcache_get(L, object.kvcache, applet, key)
  *	end
  */
 int lua_object_index(lua_State *L, struct kvcache_dict *dict)
@@ -570,19 +570,19 @@ int lua_object_index(lua_State *L, struct kvcache_dict *dict)
 
 /*
  *	__newindex = function(object, key, v)
- *		local module = fenv.MODULE_KEY
- *		return C.kvcache_set(L, object.kvcache, module, key, v)
+ *		local applet = fenv.APPLET_KEY
+ *		return C.kvcache_set(L, object.kvcache, applet, key, v)
  *	end
  */
 int lua_object_newindex(lua_State *L, struct kvcache_dict *dict)
 {
-	struct lua_lsm_module *module;
+	struct lua_lsm_applet *applet;
 
-	module = module_from_object_fenv(L, 1);
-	if (!module)
+	applet = applet_from_object_fenv(L, 1);
+	if (!applet)
 		return kvcache_result(L, -ESRCH);
 
-	return kvcache_set(L, dict, module);
+	return kvcache_set(L, dict, applet);
 }
 
 /******************************** shared dict ********************************/

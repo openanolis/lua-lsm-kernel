@@ -52,26 +52,26 @@ enum {
 	__LL_NR_MAX
 };
 
-struct module_shdict {
+struct applet_shdict {
 	struct list_head list;
 	struct kvcache_dict dict;
 	char name[];
 };
 
-enum ll_module_state {
-	LMS_STATE_LIVE,
-	LMS_STATE_COMING,
-	LMS_STATE_GOING,
-	LMS_STATE_ZOMBIE,
+enum ll_applet_state {
+	LAS_STATE_LIVE,
+	LAS_STATE_COMING,
+	LAS_STATE_GOING,
+	LAS_STATE_ZOMBIE,
 };
 
-struct lua_lsm_module {
+struct lua_lsm_applet {
 	const char *name;
 	const char *author;
 	const char *description;
 	const char *license;
 	int version;
-	enum ll_module_state state;
+	enum ll_applet_state state;
 	struct list_head list;
 	__BITMAP_TYPE(, uint32_t, __LL_NR_MAX) hookfuncs;
 	int nhooks;
@@ -86,8 +86,8 @@ struct lua_lsm_module {
 	atomic_t kvnodes_count;
 };
 
-extern struct list_head lsm_modules;
-extern struct srcu_struct modules_ss;
+extern struct list_head lsm_applets;
+extern struct srcu_struct applets_ss;
 
 #define TABLINE							\
 	"---------------------------------------------"		\
@@ -96,10 +96,10 @@ extern struct srcu_struct modules_ss;
 lua_State *lvm_get(void);
 void lvm_put(lua_State *L);
 
-int module_register(const char *code, size_t len);
-int module_unregister(const char *name);
+int applet_register(const char *code, size_t len);
+int applet_unregister(const char *name);
 
-int modules_show(struct seq_file *m, void *v);
+int applets_show(struct seq_file *m, void *v);
 
 #ifdef CONFIG_SECURITY_LUA_LSM_STATS
 void lvm_stats_show(struct seq_file *m);

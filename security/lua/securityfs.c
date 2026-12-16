@@ -48,7 +48,7 @@ static const struct file_operations fops_version = {
 	.release	= single_release,
 };
 
-static ssize_t module_write(const char __user *buf, size_t len,
+static ssize_t applet_write(const char __user *buf, size_t len,
 			    loff_t *ppos, int load)
 {
 	char *buffer, *p;
@@ -77,14 +77,14 @@ static ssize_t module_write(const char __user *buf, size_t len,
 		 */
 		buffer[len] = '\n';
 
-		err = module_register(buffer, len + 1);
+		err = applet_register(buffer, len + 1);
 	} else {
 		/* remove the tailing '\n' */
 		p = &buffer[len - 1];
 		while (p >= buffer && *p == '\n')
 			*p-- = '\0';
 
-		err = module_unregister(buffer);
+		err = applet_unregister(buffer);
 	}
 	kfree(buffer);
 	if (err < 0)
@@ -96,7 +96,7 @@ static ssize_t module_write(const char __user *buf, size_t len,
 static ssize_t register_write(struct file *file, const char __user *buf,
 			      size_t len, loff_t *ppos)
 {
-	return module_write(buf, len, ppos, 1);
+	return applet_write(buf, len, ppos, 1);
 }
 
 static const struct file_operations fops_register = {
@@ -106,20 +106,20 @@ static const struct file_operations fops_register = {
 static ssize_t unregister_write(struct file *file, const char __user *buf,
 				size_t len, loff_t *ppos)
 {
-	return module_write(buf, len, ppos, 0);
+	return applet_write(buf, len, ppos, 0);
 }
 
 static const struct file_operations fops_unregister = {
 	.write		= unregister_write,
 };
 
-static int open_modules(struct inode *inode, struct file *filp)
+static int open_applets(struct inode *inode, struct file *filp)
 {
-	return single_open(filp, modules_show, NULL);
+	return single_open(filp, applets_show, NULL);
 }
 
-static const struct file_operations fops_modules = {
-	.open		= open_modules,
+static const struct file_operations fops_applets = {
+	.open		= open_applets,
 	.read		= seq_read,
 	.llseek		= seq_lseek,
 	.release	= single_release,
@@ -169,7 +169,7 @@ static struct lua_lsm_file {
 	{ "version",	0444,	&fops_version		},	/* r--r--r-- */
 	{ "register",	0222,	&fops_register		},	/* -w--w--w- */
 	{ "unregister",	0222,	&fops_unregister	},	/* -w--w--w- */
-	{ "modules",	0444,	&fops_modules		},	/* r--r--r-- */
+	{ "applets",	0444,	&fops_applets		},	/* r--r--r-- */
 #ifdef CONFIG_SECURITY_LUA_LSM_STATS
 	{ "stats",	0444,	&fops_stats		},	/* r--r--r-- */
 	{ "lsm_funcs",	0444,	&fops_lsm_funcs		},	/* r--r--r-- */
