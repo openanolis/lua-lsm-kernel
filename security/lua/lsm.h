@@ -99,7 +99,7 @@ void lvm_put(lua_State *L);
 int applet_register(const char *code, size_t len);
 int applet_unregister(const char *name);
 
-int applets_show(struct seq_file *m, void *v);
+int appletinfo_show(struct seq_file *m, void *v);
 
 #ifdef CONFIG_SECURITY_LUA_LSM_STATS
 void lvm_stats_show(struct seq_file *m);
