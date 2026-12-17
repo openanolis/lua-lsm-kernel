@@ -1078,7 +1078,7 @@ int applet_unregister(const char *name)
 	return err;
 }
 
-int applets_show(struct seq_file *m, void *v)
+int appletinfo_show(struct seq_file *m, void *v)
 {
 	struct lua_lsm_applet *applet;
 	int idx;

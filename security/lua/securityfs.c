@@ -113,13 +113,13 @@ static const struct file_operations fops_unregister = {
 	.write		= unregister_write,
 };
 
-static int open_applets(struct inode *inode, struct file *filp)
+static int open_appletinfo(struct inode *inode, struct file *filp)
 {
-	return single_open(filp, applets_show, NULL);
+	return single_open(filp, appletinfo_show, NULL);
 }
 
-static const struct file_operations fops_applets = {
-	.open		= open_applets,
+static const struct file_operations fops_appletinfo = {
+	.open		= open_appletinfo,
 	.read		= seq_read,
 	.llseek		= seq_lseek,
 	.release	= single_release,
@@ -169,7 +169,7 @@ static struct lua_lsm_file {
 	{ "version",	0444,	&fops_version		},	/* r--r--r-- */
 	{ "register",	0222,	&fops_register		},	/* -w--w--w- */
 	{ "unregister",	0222,	&fops_unregister	},	/* -w--w--w- */
-	{ "applets",	0444,	&fops_applets		},	/* r--r--r-- */
+	{ "appletinfo",	0444,	&fops_appletinfo	},	/* r--r--r-- */
 #ifdef CONFIG_SECURITY_LUA_LSM_STATS
 	{ "stats",	0444,	&fops_stats		},	/* r--r--r-- */
 	{ "lsm_funcs",	0444,	&fops_lsm_funcs		},	/* r--r--r-- */
