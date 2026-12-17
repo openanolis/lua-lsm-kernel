@@ -139,6 +139,8 @@
 				continue;						\
 			if (READ_ONCE(applet->state) != LAS_STATE_LIVE)			\
 				continue;						\
+			if (applet->disable)						\
+				continue;						\
 			WARN_ON(lua_gettop(L) != 4);					\
 			lua_getfield(L, -1, applet->name);				\
 			lua_getfield(L, -1, #NAME);					\

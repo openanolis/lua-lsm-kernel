@@ -810,6 +810,13 @@ int applet_register(const char *code, size_t len)
 		}
 	}
 	if (!found) {
+		err = ll_securityfs_applet_new(applet);
+		if (err) {
+			__log_err("applet <%s> securityfs err = %d\n", applet->name, err);
+			mutex_unlock(&applets_mutex);
+			goto err_free_applet;
+		}
+
 		for (i = 0; lsm_func_stats[i].name; i++) {
 			if (__BITMAP_ISSET(i, &applet->hookfuncs))
 				atomic_inc(&lsm_func_stats[i].nhooks);
@@ -818,12 +825,13 @@ int applet_register(const char *code, size_t len)
 		WRITE_ONCE(applet->state, LAS_STATE_LIVE);
 		list_add_tail_rcu(&applet->list, &lsm_applets);
 	}
-	mutex_unlock(&applets_mutex);
 
 	if (found) {
 		__log_err("applet <%s> registered already\n", applet->name);
+		mutex_unlock(&applets_mutex);
 		goto err_free_applet;
 	}
+	mutex_unlock(&applets_mutex);
 
 	pr_info("applet <%s> registered with %d filters\n",
 		applet->name, applet->nhooks);
@@ -1064,6 +1072,9 @@ int applet_unregister(const char *name)
 
 		list_del_rcu(&applet->list);
 		synchronize_srcu(&applets_ss);
+
+		ll_securityfs_applet_remove(applet);
+
 		lua_lsm_applet_free(applet);
 		err = 0;
 	} else {
@@ -1252,5 +1263,5 @@ DEFINE_LSM(lua) = {
 	.enabled = &lua_lsm_enabled,
 	.blobs = &lua_lsm_blob_sizes,
 	.init = lua_lsm_init,
-	.initcall_fs = lua_lsm_securityfs_init,
+	.initcall_fs = ll_securityfs_init,
 };

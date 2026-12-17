@@ -78,12 +78,18 @@ struct lua_lsm_applet {
 	char *chunk;
 	size_t chunk_len;
 	atomic_t nloaded;
+
 	struct list_head shdicts;
 	spinlock_t shdict_lock;
 	atomic_t shdict_count;
+
 	struct list_head kvnodes;
 	spinlock_t kvnodes_lock;
 	atomic_t kvnodes_count;
+
+	struct dentry *dentry;
+
+	bool disable;
 };
 
 extern struct list_head lsm_applets;
@@ -218,6 +224,9 @@ int luaopen_signal(lua_State *L);
 int luaopen_audit(lua_State *L);
 
 /* securityfs interface */
-int lua_lsm_securityfs_init(void);
+int ll_securityfs_applet_new(struct lua_lsm_applet *applet);
+void ll_securityfs_applet_remove(struct lua_lsm_applet *applet);
+
+int ll_securityfs_init(void);
 
 #endif  /* ! _SECURITY_LUA_LSM_LSM_H */

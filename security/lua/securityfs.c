@@ -10,6 +10,14 @@
 #include <linux/kstrtox.h>
 #include "lsm.h"
 
+struct lua_lsm_file {
+	const char *name;
+	umode_t mode;
+	const struct file_operations *fops;
+};
+
+static struct dentry *applets;
+
 static bool lua_lsm_capable(int cap)
 {
 	bool allow = true;
@@ -28,6 +36,93 @@ static bool lua_lsm_capable(int cap)
 	}
 
 	return allow;
+}
+
+static ssize_t disable_read(struct file *file, char __user *buf, size_t len,
+			    loff_t *ppos)
+{
+	struct lua_lsm_applet *applet = file->f_inode->i_private;
+	char buffer[8];
+	ssize_t count;
+
+	count = scnprintf(buffer, sizeof(buffer), "%d",
+			  READ_ONCE(applet->state));
+	return simple_read_from_buffer(buf, count, ppos, buffer, count);
+}
+
+static ssize_t disable_write(struct file *file, const char __user *buf,
+			     size_t len, loff_t *ppos)
+{
+	struct lua_lsm_applet *applet = file->f_inode->i_private;
+	char *buffer;
+	int in_value;
+	bool value;
+	ssize_t count;
+
+	if (!lua_lsm_capable(CAP_MAC_ADMIN))
+		return -EPERM;
+
+	/* No partial writes. */
+	if (*ppos != 0)
+		return -EINVAL;
+
+	buffer = memdup_user_nul(buf, len);
+	if (IS_ERR(buffer))
+		return PTR_ERR(buffer);
+
+	count = -EINVAL;
+	if (sscanf(buffer, "%d", &in_value) != 1)
+		goto out;
+
+	count = -EEXIST;
+	value = !!in_value;
+	/* TODO: lock applet */
+	if (applet->disable != value) {
+		applet->disable = value;
+		count = len;
+	}
+
+out:
+	kfree(buffer);
+	return count;
+}
+
+static const struct file_operations fops_disable = {
+	.read	= disable_read,
+	.write	= disable_write,
+};
+
+int ll_securityfs_applet_new(struct lua_lsm_applet *applet)
+{
+	static const struct lua_lsm_file files[] = {
+		{ "disable",	0644,	&fops_disable	},
+		{ NULL, 0, NULL }
+	};
+	const struct lua_lsm_file *llf;
+	struct dentry *dentry;
+
+	dentry = securityfs_create_dir(applet->name, applets);
+	if (IS_ERR(dentry))
+		return PTR_ERR(dentry);
+
+	applet->dentry = dentry;
+
+	for (llf = files; llf->name; llf++) {
+		dentry = securityfs_create_file(llf->name, llf->mode,
+						applet->dentry, applet, llf->fops);
+		if (IS_ERR(dentry)) {
+			securityfs_remove(applet->dentry);
+			applet->dentry = NULL;
+			return PTR_ERR(dentry);
+		}
+	}
+
+	return 0;
+}
+
+void ll_securityfs_applet_remove(struct lua_lsm_applet *applet)
+{
+	securityfs_remove(applet->dentry);
 }
 
 static int version_show(struct seq_file *m, void *v)
@@ -160,28 +255,23 @@ static const struct file_operations fops_lsm_funcs = {
 
 #endif
 
-static struct lua_lsm_file {
-	const char *name;
-	umode_t mode;
-	const struct file_operations *fops;
-	struct dentry *dentry;
-} files[] = {
-	{ "version",	0444,	&fops_version		},	/* r--r--r-- */
-	{ "register",	0222,	&fops_register		},	/* -w--w--w- */
-	{ "unregister",	0222,	&fops_unregister	},	/* -w--w--w- */
-	{ "appletinfo",	0444,	&fops_appletinfo	},	/* r--r--r-- */
-#ifdef CONFIG_SECURITY_LUA_LSM_STATS
-	{ "stats",	0444,	&fops_stats		},	/* r--r--r-- */
-	{ "lsm_funcs",	0444,	&fops_lsm_funcs		},	/* r--r--r-- */
-#endif
-	{ NULL, 0, NULL }
-};
-
-int __init lua_lsm_securityfs_init(void)
+int __init ll_securityfs_init(void)
 {
+	static const struct lua_lsm_file files[] = {
+		{ "version",	0444,	&fops_version	},	/* r--r--r-- */
+		{ "register",	0222,	&fops_register	},	/* -w--w--w- */
+		{ "unregister",	0222,	&fops_unregister},	/* -w--w--w- */
+		{ "appletinfo",	0444,	&fops_appletinfo},	/* r--r--r-- */
+#ifdef CONFIG_SECURITY_LUA_LSM_STATS
+		{ "stats",	0444,	&fops_stats	},	/* r--r--r-- */
+		{ "lsm_funcs",	0444,	&fops_lsm_funcs	},	/* r--r--r-- */
+#endif
+		{ NULL, 0, NULL }
+	};
+	const struct lua_lsm_file *llf;
 	struct dentry *dir;
 	struct dentry *dentry;
-	struct lua_lsm_file *file;
+	int err;
 
 	if (!lua_lsm_initialized)
 		return 0;
@@ -190,21 +280,24 @@ int __init lua_lsm_securityfs_init(void)
 	if (IS_ERR(dir))
 		return PTR_ERR(dir);
 
-	for (file = files; file->name; file++) {
-		dentry = securityfs_create_file(file->name, file->mode,
-						dir, NULL, file->fops);
-		if (IS_ERR(dentry))
-			break;
-		file->dentry = dentry;
+	applets = securityfs_create_dir("applets", dir);
+	if (IS_ERR(applets)) {
+		err = PTR_ERR(applets);
+        goto out;
 	}
 
-	if (IS_ERR(dentry)) {
-		for (file--; file >= files; file--)
-			securityfs_remove(file->dentry);
-
-		securityfs_remove(dir);
-		return PTR_ERR(dentry);
+	for (llf = files; llf->name; llf++) {
+		dentry = securityfs_create_file(llf->name, llf->mode,
+						dir, NULL, llf->fops);
+		if (IS_ERR(dentry)) {
+			err = PTR_ERR(dentry);
+			goto out;
+		}
 	}
 
 	return 0;
+
+out:
+	securityfs_remove(dir);
+	return err;
 }
