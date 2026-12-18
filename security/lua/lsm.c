@@ -558,6 +558,27 @@ static int lvm_pmain(lua_State *L)
 	lua_pushnil(L);
 	lua_setfield(L, LUA_GLOBALSINDEX, "newproxy");
 
+	/* Save debug.traceback for internal lua_traceback(), then drop debug. */
+	lua_getfield(L, LUA_GLOBALSINDEX, LUA_DBLIBNAME);
+	if (lua_istable(L, -1)) {
+		lua_getfield(L, -1, "traceback");
+		if (lua_isfunction(L, -1))
+			lua_setfield(L, LUA_REGISTRYINDEX, LUA_TRACEBACK);
+		else
+			lua_pop(L, 1);
+	}
+	lua_pop(L, 1);
+
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, LUA_DBLIBNAME);
+
+	lua_getfield(L, LUA_REGISTRYINDEX, "_LOADED");
+	if (lua_istable(L, -1)) {
+		lua_pushnil(L);
+		lua_setfield(L, -2, LUA_DBLIBNAME);
+	}
+	lua_pop(L, 1);
+
 	lua_pushcfunction(L, ll_require);
 	lua_setglobal(L, "require");
 
