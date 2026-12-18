@@ -600,6 +600,12 @@ static int lvm_pmain(lua_State *L)
 	}
 	lua_pop(L, 1);
 
+	/* Keep VM garbage collection under kernel control. */
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "collectgarbage");
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "gcinfo");
+
 	lua_pushcfunction(L, ll_require);
 	lua_setglobal(L, "require");
 
