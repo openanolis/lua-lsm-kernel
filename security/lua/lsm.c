@@ -554,6 +554,58 @@ static int lvm_pmain(lua_State *L)
 	lua_pushnil(L);
 	lua_setfield(L, LUA_GLOBALSINDEX, "_G");
 
+	/* Remove undocumented newproxy() so applets cannot attach __gc. */
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "newproxy");
+
+	/* Save debug.traceback for internal lua_traceback(), then drop debug. */
+	lua_getfield(L, LUA_GLOBALSINDEX, LUA_DBLIBNAME);
+	if (lua_istable(L, -1)) {
+		lua_getfield(L, -1, "traceback");
+		if (lua_isfunction(L, -1))
+			lua_setfield(L, LUA_REGISTRYINDEX, LUA_TRACEBACK);
+		else
+			lua_pop(L, 1);
+	}
+	lua_pop(L, 1);
+
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, LUA_DBLIBNAME);
+
+	lua_getfield(L, LUA_REGISTRYINDEX, "_LOADED");
+	if (lua_istable(L, -1)) {
+		lua_pushnil(L);
+		lua_setfield(L, -2, "_G");
+		lua_pushnil(L);
+		lua_setfield(L, -2, LUA_DBLIBNAME);
+	}
+	lua_pop(L, 1);
+
+	/* Prevent applets from recovering or replacing the thread global env. */
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "getfenv");
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "setfenv");
+
+	/* Disallow runtime code/bytecode loading and bytecode dumping. */
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "load");
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "loadstring");
+
+	lua_getfield(L, LUA_GLOBALSINDEX, LUA_STRLIBNAME);
+	if (lua_istable(L, -1)) {
+		lua_pushnil(L);
+		lua_setfield(L, -2, "dump");
+	}
+	lua_pop(L, 1);
+
+	/* Keep VM garbage collection under kernel control. */
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "collectgarbage");
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "gcinfo");
+
 	lua_pushcfunction(L, ll_require);
 	lua_setglobal(L, "require");
 
@@ -647,6 +699,11 @@ int applet_register(const char *code, size_t len)
 	int i;
 	int status;
 	int err;
+
+	if (len > 0 && code[0] == LUA_SIGNATURE[0]) {
+		__log_err("precompiled Lua bytecode is not allowed\n");
+		return -EINVAL;
+	}
 
 	memset(&lvm, 0, sizeof(struct lvm_state));
 	err = lua_state_alloc(&lvm);
