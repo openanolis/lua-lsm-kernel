@@ -95,7 +95,7 @@ static const struct file_operations fops_disable = {
 int ll_securityfs_applet_new(struct lua_lsm_applet *applet)
 {
 	static const struct lua_lsm_file files[] = {
-		{ "disable",	0644,	&fops_disable	},
+		{ "disable",	0660,	&fops_disable	},	/* rw-rw---- */
 		{ NULL, 0, NULL }
 	};
 	const struct lua_lsm_file *llf;
@@ -259,12 +259,12 @@ int __init ll_securityfs_init(void)
 {
 	static const struct lua_lsm_file files[] = {
 		{ "version",	0444,	&fops_version	},	/* r--r--r-- */
-		{ "register",	0222,	&fops_register	},	/* -w--w--w- */
-		{ "unregister",	0222,	&fops_unregister},	/* -w--w--w- */
-		{ "appletinfo",	0444,	&fops_appletinfo},	/* r--r--r-- */
+		{ "register",	0220,	&fops_register	},	/* -w--w---- */
+		{ "unregister",	0220,	&fops_unregister},	/* -w--w---- */
+		{ "appletinfo",	0440,	&fops_appletinfo},	/* r--r----- */
 #ifdef CONFIG_SECURITY_LUA_LSM_STATS
-		{ "stats",	0444,	&fops_stats	},	/* r--r--r-- */
-		{ "lsm_funcs",	0444,	&fops_lsm_funcs	},	/* r--r--r-- */
+		{ "stats",	0440,	&fops_stats	},	/* r--r----- */
+		{ "lsm_funcs",	0440,	&fops_lsm_funcs	},	/* r--r----- */
 #endif
 		{ NULL, 0, NULL }
 	};
