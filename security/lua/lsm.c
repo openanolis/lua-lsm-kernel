@@ -700,6 +700,11 @@ int applet_register(const char *code, size_t len)
 	int status;
 	int err;
 
+	if (len > 0 && code[0] == LUA_SIGNATURE[0]) {
+		__log_err("precompiled Lua bytecode is not allowed\n");
+		return -EINVAL;
+	}
+
 	memset(&lvm, 0, sizeof(struct lvm_state));
 	err = lua_state_alloc(&lvm);
 	if (err)
