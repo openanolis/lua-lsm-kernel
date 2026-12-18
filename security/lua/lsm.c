@@ -575,9 +575,17 @@ static int lvm_pmain(lua_State *L)
 	lua_getfield(L, LUA_REGISTRYINDEX, "_LOADED");
 	if (lua_istable(L, -1)) {
 		lua_pushnil(L);
+		lua_setfield(L, -2, "_G");
+		lua_pushnil(L);
 		lua_setfield(L, -2, LUA_DBLIBNAME);
 	}
 	lua_pop(L, 1);
+
+	/* Prevent applets from recovering or replacing the thread global env. */
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "getfenv");
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "setfenv");
 
 	lua_pushcfunction(L, ll_require);
 	lua_setglobal(L, "require");
