@@ -554,6 +554,10 @@ static int lvm_pmain(lua_State *L)
 	lua_pushnil(L);
 	lua_setfield(L, LUA_GLOBALSINDEX, "_G");
 
+	/* Remove undocumented newproxy() so applets cannot attach __gc. */
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "newproxy");
+
 	lua_pushcfunction(L, ll_require);
 	lua_setglobal(L, "require");
 
