@@ -126,7 +126,7 @@
 		lua_State *L;								\
 		int idx;								\
 		int ret = LSM_RET_DEFAULT(NAME);					\
-		if (atomic_read(&lsm_func_stats[__LL_NR_ ## NAME].nhooks) == 0)		\
+		if (atomic_read(&lsm_func_stats[__LL_NR_ ## NAME].nlsmfunc) == 0)	\
 			return ret;							\
 		L = lvm_get();								\
 		if (!L)									\
@@ -135,7 +135,7 @@
 		idx = srcu_read_lock(&applets_ss);					\
 		list_for_each_entry_srcu(applet, &lsm_applets, list,			\
 					 srcu_read_lock_held(&applets_ss)) {		\
-			if (!__BITMAP_ISSET(__LL_NR_ ## NAME, &applet->hookfuncs))	\
+			if (!__BITMAP_ISSET(__LL_NR_ ## NAME, &applet->lsm_funcs))	\
 				continue;						\
 			if (READ_ONCE(applet->state) != LAS_STATE_LIVE)			\
 				continue;						\

@@ -53,7 +53,7 @@ DEFINE_SRCU(applets_ss);
 
 struct lsm_func_stat lsm_func_stats[] = {
 	#define LSM_HOOK(RET, DEFAULT, NAME, ...)			\
-		{ .name = #NAME, .nhooks = ATOMIC_INIT(0), .hook_skip = false },
+		{ .name = #NAME, .nlsmfunc = ATOMIC_INIT(0), .hook_skip = false },
 
 	#include <linux/lsm_hook_defs.h>
 	#undef LSM_HOOK
@@ -173,7 +173,7 @@ int lsm_funcs_show(struct seq_file *m, void *v)
 			s64 maxtime = atomic64_read(&stat->maxtime);
 
 			seq_printf(m, "%3d %-28s %4d %12d %15llu %10llu %12llu\n",
-				   idx, stat->name, atomic_read(&stat->nhooks),
+				   idx, stat->name, atomic_read(&stat->nlsmfunc),
 				   n, total, n ? total / n : 0, maxtime);
 		} else {
 			seq_printf(m, "%3d %-28s    -\n", idx, stat->name);
@@ -664,10 +664,10 @@ int applet_register(const char *code, size_t len)
 	err = lua_pcall_wrap(L, 0, 1, -2);
 	if (err)
 		goto err_free_lua;
+	err = -EINVAL;
 	if (!lua_istable(L, -1)) {
 		__log_err("pcall: top = %d [%s]\n",
 			  lua_gettop(L), luaL_typename(L, -1));
-		err = -EBADF;
 		goto err_free_lua;
 	}
 	__log_info("lua applet loaded, top = %d\n", lua_gettop(L));
@@ -678,7 +678,7 @@ int applet_register(const char *code, size_t len)
 		goto err_free_lua;
 
 	WRITE_ONCE(applet->state, LAS_STATE_COMING);
-	__BITMAP_ZERO(&applet->hookfuncs);
+	__BITMAP_ZERO(&applet->lsm_funcs);
 
 	/* traversal the result table */
 	err = -EINVAL;
@@ -749,10 +749,10 @@ int applet_register(const char *code, size_t len)
 					break;
 				}
 
-				applet->nhooks += 1;
-				__BITMAP_SET(i, &applet->hookfuncs);
+				applet->nlsmfunc += 1;
+				__BITMAP_SET(i, &applet->lsm_funcs);
 
-				__log_info("hookfunc = %s\n", key);
+				__log_info("lsm_func = %s\n", key);
 				break;
 			}
 
@@ -773,12 +773,12 @@ int applet_register(const char *code, size_t len)
 		goto err_free_applet;
 
 	/* dump function */
+	err = -EFAULT;
 	luaL_checktype(L, -1, LUA_TFUNCTION);
 	luaL_buffinit(L, &B);
 	status = lua_dump(L, lvm_writer, &B);
 	if (status != 0) {
 		__log_err("dump: unable to dump the function\n");
-		err = -EFAULT;
 		goto err_free_applet;
 	}
 	luaL_pushresult(&B);
@@ -787,6 +787,7 @@ int applet_register(const char *code, size_t len)
 	__log_info("[%s] compiled, source_len = %d, chunk_len = %d\n",
 		   applet->name, (int)len, (int)chunk_len);
 
+	err = -ENOMEM;
 	applet->chunk = kmalloc(chunk_len, GFP_KERNEL);
 	if (!applet->chunk)
 		goto err_free_applet;
@@ -818,8 +819,8 @@ int applet_register(const char *code, size_t len)
 		}
 
 		for (i = 0; lsm_func_stats[i].name; i++) {
-			if (__BITMAP_ISSET(i, &applet->hookfuncs))
-				atomic_inc(&lsm_func_stats[i].nhooks);
+			if (__BITMAP_ISSET(i, &applet->lsm_funcs))
+				atomic_inc(&lsm_func_stats[i].nlsmfunc);
 		}
 
 		WRITE_ONCE(applet->state, LAS_STATE_LIVE);
@@ -834,7 +835,7 @@ int applet_register(const char *code, size_t len)
 	mutex_unlock(&applets_mutex);
 
 	pr_info("applet <%s> registered with %d filters\n",
-		applet->name, applet->nhooks);
+		applet->name, applet->nlsmfunc);
 
 	lua_state_free(&lvm);
 	return 0;
@@ -975,8 +976,8 @@ int applet_unregister(const char *name)
 		WRITE_ONCE(applet->state, LAS_STATE_GOING);
 
 		for (i = 0; lsm_func_stats[i].name; i++) {
-			if (__BITMAP_ISSET(i, &applet->hookfuncs))
-				atomic_dec(&lsm_func_stats[i].nhooks);
+			if (__BITMAP_ISSET(i, &applet->lsm_funcs))
+				atomic_dec(&lsm_func_stats[i].nlsmfunc);
 		}
 	}
 
@@ -1105,7 +1106,7 @@ int appletinfo_show(struct seq_file *m, void *v)
 				 srcu_read_lock_held(&applets_ss)) {
 		seq_printf(m, "%-20s %-10s %6zu %4d %5d %6d %6d %-34s\n",
 			   applet->name, applet->license, applet->chunk_len,
-			   applet->nhooks, atomic_read(&applet->nloaded),
+			   applet->nlsmfunc, atomic_read(&applet->nloaded),
 			   atomic_read(&applet->shdict_count),
 			   atomic_read(&applet->kvnodes_count), applet->author);
 	}

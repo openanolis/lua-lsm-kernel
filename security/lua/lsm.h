@@ -27,7 +27,7 @@ extern int lua_lsm_initialized __initdata;
 
 struct lsm_func_stat {
 	const char *name;
-	atomic_t nhooks;
+	atomic_t nlsmfunc;
 	bool hook_skip;
 #ifdef CONFIG_SECURITY_LUA_LSM_STATS
 	atomic_t count;
@@ -73,8 +73,8 @@ struct lua_lsm_applet {
 	int version;
 	enum ll_applet_state state;
 	struct list_head list;
-	__BITMAP_TYPE(, uint32_t, __LL_NR_MAX) hookfuncs;
-	int nhooks;
+	__BITMAP_TYPE(, uint32_t, __LL_NR_MAX) lsm_funcs;
+	int nlsmfunc;
 	char *chunk;
 	size_t chunk_len;
 	atomic_t nloaded;
