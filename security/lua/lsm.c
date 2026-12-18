@@ -587,6 +587,19 @@ static int lvm_pmain(lua_State *L)
 	lua_pushnil(L);
 	lua_setfield(L, LUA_GLOBALSINDEX, "setfenv");
 
+	/* Disallow runtime code/bytecode loading and bytecode dumping. */
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "load");
+	lua_pushnil(L);
+	lua_setfield(L, LUA_GLOBALSINDEX, "loadstring");
+
+	lua_getfield(L, LUA_GLOBALSINDEX, LUA_STRLIBNAME);
+	if (lua_istable(L, -1)) {
+		lua_pushnil(L);
+		lua_setfield(L, -2, "dump");
+	}
+	lua_pop(L, 1);
+
 	lua_pushcfunction(L, ll_require);
 	lua_setglobal(L, "require");
 
