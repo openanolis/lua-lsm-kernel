@@ -550,6 +550,17 @@ static int lvm_pmain(lua_State *L)
 
 	lua_gc(L, LUA_GCRESTART, 0);
 
+	/* Save debug.traceback for internal lua_traceback() before dropping debug. */
+	lua_getfield(L, LUA_GLOBALSINDEX, LUA_DBLIBNAME);
+	if (lua_istable(L, -1)) {
+		lua_getfield(L, -1, "traceback");
+		if (lua_isfunction(L, -1))
+			lua_setfield(L, LUA_REGISTRYINDEX, LUA_TRACEBACK);
+		else
+			lua_pop(L, 1);
+	}
+	lua_pop(L, 1);
+
 	/* _G._G = nil, remove global variable _G */
 	lua_pushnil(L);
 	lua_setfield(L, LUA_GLOBALSINDEX, "_G");

@@ -104,14 +104,9 @@ int lua_traceback(lua_State *L)
 	pr_err("@_@ LuaVM: %s\n", lua_tostring(L, -1));
 
 	/* Lua stack */
-	lua_getfield(L, LUA_GLOBALSINDEX, "debug");
-	if (!lua_istable(L, -1)) {
-		lua_pop(L, 1);
-		return 1;
-	}
-	lua_getfield(L, -1, "traceback");
+	lua_getfield(L, LUA_REGISTRYINDEX, LUA_TRACEBACK);
 	if (!lua_isfunction(L, -1)) {
-		lua_pop(L, 2);
+		lua_pop(L, 1);
 		return 1;
 	}
 	lua_pushvalue(L, 1);  /* pass error message */
