@@ -42,6 +42,8 @@ void lua_stack_dump(lua_State *L);
 
 /* aux functions */
 
+#define LUA_TRACEBACK	"_TRACEBACK"
+
 int lua_traceback(lua_State *L);
 int luaL_loadbuffer_wrap(lua_State *L, const char *buff,
 			 size_t sz, const char *name);
