@@ -538,8 +538,20 @@ static int lvm_panic(lua_State *L)
 	return 0;
 }
 
+static const char * const lvm_blocked_globals[] = {
+	"_G",
+	"newproxy",
+	LUA_DBLIBNAME,
+	"getfenv",
+	"setfenv",
+	"collectgarbage",
+	"gcinfo",
+};
+
 static int lvm_pmain(lua_State *L)
 {
+	int i;
+
 	luaL_openlibs(L);
 
 	/* open builtin libraries */
@@ -561,9 +573,17 @@ static int lvm_pmain(lua_State *L)
 	}
 	lua_pop(L, 1);
 
-	/* _G._G = nil, remove global variable _G */
-	lua_pushnil(L);
-	lua_setfield(L, LUA_GLOBALSINDEX, "_G");
+	/* Clear blocked entries from both _G and registry._LOADED. */
+	lua_getfield(L, LUA_REGISTRYINDEX, "_LOADED");
+	for (i = 0; i < ARRAY_SIZE(lvm_blocked_globals); i++) {
+		lua_pushnil(L);
+		lua_setfield(L, LUA_GLOBALSINDEX, lvm_blocked_globals[i]);
+		if (lua_istable(L, -1)) {
+			lua_pushnil(L);
+			lua_setfield(L, -2, lvm_blocked_globals[i]);
+		}
+	}
+	lua_pop(L, 1);
 
 	lua_pushcfunction(L, ll_require);
 	lua_setglobal(L, "require");
