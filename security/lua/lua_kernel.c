@@ -789,6 +789,7 @@ LUALIB_API int luaopen_kernel(lua_State *L)
 	luaL_newlib(L, kernellib);
 	create_task_meta(L, task_meth, task_gc_meth);
 	create_cred_meta(L, cred_meth, cred_gc_meth);
+	create_ns_meta(L, NULL, NULL);
 	create_userns_meta(L, userns_meth, userns_gc_meth);
 	create_vma_meta(L, vma_meth, NULL);
 	create_perfevent_meta(L, NULL, NULL);

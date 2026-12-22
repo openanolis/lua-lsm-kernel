@@ -2225,21 +2225,40 @@ LUA_LSM_INT_DEFINE1(userns_create, const struct cred *, cred)
 }
 
 /**
- * TODO: namespace_init
+ * namespace_init - prepare
+ */
+LUA_LSM_PREPARE_DEFINE1(namespace_init, struct ns_common *, ns)
+{
+	struct lua_lsm_object *llo = lua_lsm_ns(ns);
+	kvcache_dict_init(&llo->dict);
+	return 0;
+}
+
+/**
+ * namespace_init
  * Default: 0
  */
 LUA_LSM_INT_DEFINE1(namespace_init, struct ns_common *, ns)
 {
-	lua_pushnil(L);	/* TODO: ns */
+	*newns(L) = ns;
 }
 
 /**
- * TODO: namespace_free
+ * namespace_free - postpone
+ */
+LUA_LSM_POSTPONE_DEFINE1(namespace_free, struct ns_common *, ns)
+{
+	struct lua_lsm_object *llo = lua_lsm_ns(ns);
+	kvcache_dict_free(&llo->dict);
+}
+
+/**
+ * namespace_free
  * Default: LSM_RET_VOID
  */
 LUA_LSM_VOID_DEFINE1(namespace_free, struct ns_common *, ns)
 {
-	lua_pushnil(L);	/* TODO: ns */
+	*newns(L) = ns;
 }
 
 /**
@@ -2250,7 +2269,7 @@ LUA_LSM_INT_DEFINE2(namespace_install, const struct nsset *, nsset,
 		struct ns_common *, ns)
 {
 	lua_pushnil(L);	/* TODO: nsset */
-	lua_pushnil(L);	/* TODO: ns */
+	*newns(L) = ns;
 }
 
 /**

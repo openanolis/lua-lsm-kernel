@@ -129,6 +129,7 @@
 #define LUA_OBJECTS_LIST									\
 	LUA_OBJECT(task,	kernel,		task,		struct task_struct *,	NULL)	\
 	LUA_OBJECT(object,	kernel,		cred,		struct cred *,		NULL)	\
+	LUA_OBJECT(object,	kernel,		ns,		struct ns_common *,	NULL)	\
 	LUA_OBJECT(func,	kernel,		userns,		struct user_namespace *, NULL)	\
 	LUA_OBJECT(func,	kernel,		perfevent,	struct perf_event *,	NULL)	\
 	LUA_OBJECT(func,	kernel,		vma,		struct vm_area_struct *, NULL)	\

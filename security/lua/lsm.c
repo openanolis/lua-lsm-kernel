@@ -1196,6 +1196,7 @@ struct lsm_blob_sizes lua_lsm_blob_sizes __ro_after_init = {
 	.lbs_ipc = sizeof(struct lua_lsm_object),
 	.lbs_key = 0,
 	.lbs_msg_msg = sizeof(struct lua_lsm_object),
+	.lbs_ns = sizeof(struct lua_lsm_object),
 	.lbs_perf_event = 0,
 	/* TODO: number of xattr slots in new_xattrs array */
 	.lbs_xattr_count = 10,

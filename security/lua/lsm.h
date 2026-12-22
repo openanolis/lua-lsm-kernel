@@ -195,6 +195,11 @@ static inline struct lua_lsm_object *lua_lsm_msgmsg(const struct msg_msg *msg)
 	return msg->security + lua_lsm_blob_sizes.lbs_msg_msg;
 }
 
+static inline struct lua_lsm_object *lua_lsm_ns(const struct ns_common *ns)
+{
+	return ns->ns_security + lua_lsm_blob_sizes.lbs_ns;
+}
+
 static inline struct lua_lsm_object *lua_lsm_perfevent(const struct perf_event *event)
 {
 	return event->security + lua_lsm_blob_sizes.lbs_perf_event;
