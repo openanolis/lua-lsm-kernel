@@ -615,10 +615,10 @@ LUA_LSM_INT_DEFINE4(path_mknod, const struct path *, dir,
  * path_post_mknod
  * Default: LSM_RET_VOID
  */
-LUA_LSM_VOID_DEFINE2(path_post_mknod, struct mnt_idmap *, idmap,
+LUA_LSM_VOID_DEFINE2(path_post_mknod, const struct mnt_idmap *, idmap,
 		struct dentry *, dentry)
 {
-	*newmntidmap(L) = idmap;
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newdentry(L) = dentry;
 }
 
@@ -878,9 +878,10 @@ LUA_LSM_INT_DEFINE3(inode_init_security_anon, struct inode *, inode,
  * inode_create
  * Default: 0
  */
-LUA_LSM_INT_DEFINE3(inode_create, struct inode *, dir,
-		struct dentry *, dentry, umode_t, mode)
+LUA_LSM_INT_DEFINE4(inode_create, const struct mnt_idmap *, idmap,
+		struct inode *, dir, struct dentry *, dentry, umode_t, mode)
 {
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newinode(L) = dir;
 	*newdentry(L) = dentry;
 	lua_pushinteger(L, (lua_Integer)mode);
@@ -890,10 +891,10 @@ LUA_LSM_INT_DEFINE3(inode_create, struct inode *, dir,
  * inode_post_create_tmpfile
  * Default: LSM_RET_VOID
  */
-LUA_LSM_VOID_DEFINE2(inode_post_create_tmpfile, struct mnt_idmap *, idmap,
+LUA_LSM_VOID_DEFINE2(inode_post_create_tmpfile, const struct mnt_idmap *, idmap,
 		struct inode *, inode)
 {
-	*newmntidmap(L) = idmap;
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newinode(L) = inode;
 }
 
@@ -901,9 +902,11 @@ LUA_LSM_VOID_DEFINE2(inode_post_create_tmpfile, struct mnt_idmap *, idmap,
  * inode_link
  * Default: 0
  */
-LUA_LSM_INT_DEFINE3(inode_link, struct dentry *, old_dentry,
-		struct inode *, dir, struct dentry *, new_dentry)
+LUA_LSM_INT_DEFINE4(inode_link, const struct mnt_idmap *, idmap,
+		struct dentry *, old_dentry, struct inode *, dir,
+		struct dentry *, new_dentry)
 {
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newdentry(L) = old_dentry;
 	*newinode(L) = dir;
 	*newdentry(L) = new_dentry;
@@ -923,9 +926,11 @@ LUA_LSM_INT_DEFINE2(inode_unlink, struct inode *, dir, struct dentry *, dentry)
  * inode_symlink
  * Default: 0
  */
-LUA_LSM_INT_DEFINE3(inode_symlink, struct inode *, dir,
-		struct dentry *, dentry, const char *, old_name)
+LUA_LSM_INT_DEFINE4(inode_symlink, const struct mnt_idmap *, idmap,
+		struct inode *, dir, struct dentry *, dentry,
+		const char *, old_name)
 {
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newinode(L) = dir;
 	*newdentry(L) = dentry;
 	lua_pushstring(L, old_name);
@@ -935,9 +940,10 @@ LUA_LSM_INT_DEFINE3(inode_symlink, struct inode *, dir,
  * inode_mkdir
  * Default: 0
  */
-LUA_LSM_INT_DEFINE3(inode_mkdir, struct inode *, dir,
-		struct dentry *, dentry, umode_t, mode)
+LUA_LSM_INT_DEFINE4(inode_mkdir, const struct mnt_idmap *, idmap,
+		struct inode *, dir, struct dentry *, dentry, umode_t, mode)
 {
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newinode(L) = dir;
 	*newdentry(L) = dentry;
 	lua_pushinteger(L, (lua_Integer)mode);
@@ -957,9 +963,11 @@ LUA_LSM_INT_DEFINE2(inode_rmdir, struct inode *, dir, struct dentry *, dentry)
  * inode_mknod
  * Default: 0
  */
-LUA_LSM_INT_DEFINE4(inode_mknod, struct inode *, dir, struct dentry *, dentry,
+LUA_LSM_INT_DEFINE5(inode_mknod, const struct mnt_idmap *, idmap,
+		struct inode *, dir, struct dentry *, dentry,
 		umode_t, mode, dev_t, dev)
 {
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newinode(L) = dir;
 	*newdentry(L) = dentry;
 	lua_pushinteger(L, (lua_Integer)mode);
@@ -1005,8 +1013,10 @@ LUA_LSM_INT_DEFINE3(inode_follow_link, struct dentry *, dentry,
  * inode_permission
  * Default: 0
  */
-LUA_LSM_INT_DEFINE2(inode_permission, struct inode *, inode, int, mask)
+LUA_LSM_INT_DEFINE3(inode_permission, const struct mnt_idmap *, idmap,
+		struct inode *, inode, int, mask)
 {
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newinode(L) = inode;
 	lua_pushinteger(L, (lua_Integer)mask);
 }
@@ -1055,7 +1065,7 @@ static void iattr_set_flags(lua_State *L, unsigned int mask)
 	}
 }
 
-static void iattr_set_ids(lua_State *L, struct mnt_idmap *idmap,
+static void iattr_set_ids(lua_State *L, const struct mnt_idmap *idmap,
 			  const struct inode *inode, const struct iattr *attr)
 {
 	unsigned int ia_valid = attr->ia_valid;
@@ -1078,7 +1088,7 @@ static void iattr_set_ids(lua_State *L, struct mnt_idmap *idmap,
 	}
 }
 
-static void newiattr(lua_State *L, struct mnt_idmap *idmap,
+static void newiattr(lua_State *L, const struct mnt_idmap *idmap,
 		     struct dentry *dentry, const struct iattr *attr)
 {
 	struct inode *inode = d_backing_inode(dentry);
@@ -1110,10 +1120,10 @@ static void newiattr(lua_State *L, struct mnt_idmap *idmap,
  * inode_setattr
  * Default: 0
  */
-LUA_LSM_INT_DEFINE3(inode_setattr, struct mnt_idmap *, idmap,
+LUA_LSM_INT_DEFINE3(inode_setattr, const struct mnt_idmap *, idmap,
 		struct dentry *, dentry, struct iattr *, attr)
 {
-	*newmntidmap(L) = idmap;
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newdentry(L) = dentry;
 	newiattr(L, idmap, dentry, attr);
 }
@@ -1122,10 +1132,10 @@ LUA_LSM_INT_DEFINE3(inode_setattr, struct mnt_idmap *, idmap,
  * inode_post_setattr
  * Default: LSM_RET_VOID
  */
-LUA_LSM_VOID_DEFINE3(inode_post_setattr, struct mnt_idmap *, idmap,
+LUA_LSM_VOID_DEFINE3(inode_post_setattr, const struct mnt_idmap *, idmap,
 		struct dentry *, dentry, int, ia_valid)
 {
-	*newmntidmap(L) = idmap;
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newdentry(L) = dentry;
 	lua_pushinteger(L, (lua_Integer)ia_valid);
 }
@@ -1152,11 +1162,11 @@ LUA_LSM_INT_DEFINE1(inode_xattr_skipcap, const char *, name)
  * inode_setxattr
  * Default: 0
  */
-LUA_LSM_INT_DEFINE6(inode_setxattr, struct mnt_idmap *, idmap,
+LUA_LSM_INT_DEFINE6(inode_setxattr, const struct mnt_idmap *, idmap,
 		struct dentry *, dentry, const char *, name,
 		const void *, value, size_t, size, int, flags)
 {
-	*newmntidmap(L) = idmap;
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newdentry(L) = dentry;
 	lua_pushstring(L, name);
 	lua_pushlstring(L, value, size);
@@ -1200,10 +1210,10 @@ LUA_LSM_INT_DEFINE1(inode_listxattr, struct dentry *, dentry)
  * inode_removexattr
  * Default: 0
  */
-LUA_LSM_INT_DEFINE3(inode_removexattr, struct mnt_idmap *, idmap,
+LUA_LSM_INT_DEFINE3(inode_removexattr, const struct mnt_idmap *, idmap,
 		struct dentry *, dentry, const char *, name)
 {
-	*newmntidmap(L) = idmap;
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newdentry(L) = dentry;
 	lua_pushstring(L, name);
 }
@@ -1246,11 +1256,11 @@ LUA_LSM_INT_DEFINE2(inode_file_getattr, struct dentry *, dentry,
  * TODO: inode_set_acl
  * Default: 0
  */
-LUA_LSM_INT_DEFINE4(inode_set_acl, struct mnt_idmap *, idmap,
+LUA_LSM_INT_DEFINE4(inode_set_acl, const struct mnt_idmap *, idmap,
 		struct dentry *, dentry, const char *, acl_name,
 		struct posix_acl *, kacl)
 {
-	*newmntidmap(L) = idmap;
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newdentry(L) = dentry;
 	lua_pushstring(L, acl_name);
 	lua_pushnil(L);	/* TODO: kacl */
@@ -1272,10 +1282,10 @@ LUA_LSM_VOID_DEFINE3(inode_post_set_acl, struct dentry *, dentry,
  * inode_get_acl
  * Default: 0
  */
-LUA_LSM_INT_DEFINE3(inode_get_acl, struct mnt_idmap *, idmap,
+LUA_LSM_INT_DEFINE3(inode_get_acl, const struct mnt_idmap *, idmap,
 		struct dentry *, dentry, const char *, acl_name)
 {
-	*newmntidmap(L) = idmap;
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newdentry(L) = dentry;
 	lua_pushstring(L, acl_name);
 }
@@ -1284,10 +1294,10 @@ LUA_LSM_INT_DEFINE3(inode_get_acl, struct mnt_idmap *, idmap,
  * inode_remove_acl
  * Default: 0
  */
-LUA_LSM_INT_DEFINE3(inode_remove_acl, struct mnt_idmap *, idmap,
+LUA_LSM_INT_DEFINE3(inode_remove_acl, const struct mnt_idmap *, idmap,
 		struct dentry *, dentry, const char *, acl_name)
 {
-	*newmntidmap(L) = idmap;
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newdentry(L) = dentry;
 	lua_pushstring(L, acl_name);
 }
@@ -1296,10 +1306,10 @@ LUA_LSM_INT_DEFINE3(inode_remove_acl, struct mnt_idmap *, idmap,
  * inode_post_remove_acl
  * Default: LSM_RET_VOID
  */
-LUA_LSM_VOID_DEFINE3(inode_post_remove_acl, struct mnt_idmap *, idmap,
+LUA_LSM_VOID_DEFINE3(inode_post_remove_acl, const struct mnt_idmap *, idmap,
 		struct dentry *, dentry, const char *, acl_name)
 {
-	*newmntidmap(L) = idmap;
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newdentry(L) = dentry;
 	lua_pushstring(L, acl_name);
 }
@@ -1317,10 +1327,10 @@ LUA_LSM_INT_DEFINE1(inode_need_killpriv, struct dentry *, dentry)
  * inode_killpriv
  * Default: 0
  */
-LUA_LSM_INT_DEFINE2(inode_killpriv, struct mnt_idmap *, idmap,
+LUA_LSM_INT_DEFINE2(inode_killpriv, const struct mnt_idmap *, idmap,
 		struct dentry *, dentry)
 {
-	*newmntidmap(L) = idmap;
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newdentry(L) = dentry;
 }
 
@@ -1328,7 +1338,7 @@ LUA_LSM_INT_DEFINE2(inode_killpriv, struct mnt_idmap *, idmap,
  * inode_getsecurity
  * Default: -EOPNOTSUPP
  */
-LUA_LSM_INT_NAKED_DEFINE5(inode_getsecurity, struct mnt_idmap *, idmap,
+LUA_LSM_INT_NAKED_DEFINE5(inode_getsecurity, const struct mnt_idmap *, idmap,
 		struct inode *, inode, const char *, name,
 		void **, buffer, bool, alloc)
 {
@@ -1336,7 +1346,7 @@ LUA_LSM_INT_NAKED_DEFINE5(inode_getsecurity, struct mnt_idmap *, idmap,
 	int ret = LSM_RET_DEFAULT(inode_getsecurity);
 	int status;
 
-	*newmntidmap(L) = idmap;
+	*(const struct mnt_idmap **)newmntidmap(L) = idmap;
 	*newinode(L) = inode;
 	lua_pushstring(L, name);
 
@@ -2212,6 +2222,35 @@ LUA_LSM_VOID_DEFINE2(task_to_inode, struct task_struct *, p,
 LUA_LSM_INT_DEFINE1(userns_create, const struct cred *, cred)
 {
 	*(const struct cred **)newcred(L) = cred;
+}
+
+/**
+ * TODO: namespace_init
+ * Default: 0
+ */
+LUA_LSM_INT_DEFINE1(namespace_init, struct ns_common *, ns)
+{
+	lua_pushnil(L);	/* TODO: ns */
+}
+
+/**
+ * TODO: namespace_free
+ * Default: LSM_RET_VOID
+ */
+LUA_LSM_VOID_DEFINE1(namespace_free, struct ns_common *, ns)
+{
+	lua_pushnil(L);	/* TODO: ns */
+}
+
+/**
+ * TODO: namespace_install
+ * Default: 0
+ */
+LUA_LSM_INT_DEFINE2(namespace_install, const struct nsset *, nsset,
+		struct ns_common *, ns)
+{
+	lua_pushnil(L);	/* TODO: nsset */
+	lua_pushnil(L);	/* TODO: ns */
 }
 
 /**

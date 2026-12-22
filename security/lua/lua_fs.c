@@ -538,7 +538,7 @@ static int fs_vfsmount_superblock(lua_State *L)
 static int fs_vfsmount_mntidmap(lua_State *L)
 {
 	struct vfsmount *mnt = tovfsmount(L, 1);
-	*newmntidmap(L) = mnt_idmap(mnt);
+	*(const struct mnt_idmap **)newmntidmap(L) = mnt_idmap(mnt);
 	return 1;
 }
 
